@@ -18,7 +18,7 @@ well it all works. Use it as a REST service or plug it into Claude Desktop and o
 | A real language model as the fact extractor, measured with token counts | `claude-haiku-5-5`: **27/27** and **23/24**, 81 model calls in all, 21,187 input + 3,900 output tokens, about **$0.004** at list price; the one miss is shown ([details](#with-a-real-language-model-as-the-extractor)) |
 | It works against a real Qdrant server, in a container | Image builds, runs as non-root, memory survives an app restart (2026-11-27, [DEPLOY.md](DEPLOY.md)) |
 | Guarded when exposed | `X-API-Key` on the REST API (the compose file refuses to start without it), bearer key on MCP-over-HTTP (the server refuses to start without it), rate limiting on `/chat` |
-| 161 tests, checked on every push | CI runs them on Python 3.10 and 3.12, runs the store and MCP server against a real Qdrant server (`qdrant/qdrant:v1.20.0`), builds the Docker image and checks it, runs the real compose stack end to end (a fact survives an app restart), and fails if the eval score drops |
+| 182 tests, checked on every push | 180 pass locally; the other 2 need a real Qdrant server and run in CI. CI runs them on Python 3.10 and 3.12, runs the store and MCP server against a real Qdrant server (`qdrant/qdrant:v1.20.0`), builds the Docker image and checks it, runs the real compose stack end to end (a fact survives an app restart), and fails if the eval score drops |
 
 What is **not** verified yet is just as visible: the real Claude API has been called only by the eval's
 fact extractor (the chat reply path has not been run against it), no Claude Desktop connection test,
@@ -278,9 +278,10 @@ ranked-hard 9/10, isolation-hard 6/6, update-hard 6/6, mixed 2/2.
   call, so its output could differ from the eval run's; the eval only records pass/fail.)
 - One model, one run per set, no repeats: model output is not deterministic, so a rerun could score
   differently. These are measurements of one run, not averages.
-- Known harness issue: the "calls planned" line always counts `cases.jsonl` (36), even with `--cases`.
-  For the harder set it printed 36 although 44 calls were made. The hard cap (`--max-llm-calls`) is
-  enforced separately on every call and was not affected.
+- The raw output for the harder set says "36 calls planned", but 44 calls were made. That was a harness
+  bug, since fixed: the planned count always read `cases.jsonl`, even with `--cases`; it now counts the
+  file actually run. The hard cap (`--max-llm-calls`) is enforced separately on every call and was not
+  affected.
 
 ## Roadmap
 
