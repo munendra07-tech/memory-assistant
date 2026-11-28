@@ -278,9 +278,10 @@ ranked-hard 9/10, isolation-hard 6/6, update-hard 6/6, mixed 2/2.
   call, so its output could differ from the eval run's; the eval only records pass/fail.)
 - One model, one run per set, no repeats: model output is not deterministic, so a rerun could score
   differently. These are measurements of one run, not averages.
-- Known harness issue: the "calls planned" line always counts `cases.jsonl` (36), even with `--cases`.
-  For the harder set it printed 36 although 44 calls were made. The hard cap (`--max-llm-calls`) is
-  enforced separately on every call and was not affected.
+- The raw output for the harder set says "36 calls planned", but 44 calls were made. That was a harness
+  bug, since fixed: the planned count always read `cases.jsonl`, even with `--cases`; it now counts the
+  file actually run. The hard cap (`--max-llm-calls`) is enforced separately on every call and was not
+  affected.
 
 ## Roadmap
 
