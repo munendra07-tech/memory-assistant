@@ -16,9 +16,10 @@ well it all works. Use it as a REST service or plug it into Claude Desktop and o
 | A changed fact replaces the old one | Update cases written first; 4 of 6 failed before the feature existed, all pass now |
 | A harder second eval set, written before it was run | 24 cases: **12/24 hash baseline vs 23/24 real model**; isolation 6/6 on both; the one miss is shown ([details](#a-harder-second-set-24-cases)) |
 | A real language model as the fact extractor, measured with token counts | `claude-haiku-5-5`: **27/27** and **23/24**, 81 model calls in all, 21,187 input + 3,900 output tokens, about **$0.004** at list price; the one miss is shown ([details](#with-a-real-language-model-as-the-extractor)) |
+| On a public benchmark (LoCoMo, ACL 2024), the right turn comes back | Evidence recall@5 over 1,536 questions: **0.233 hash baseline vs 0.486 bge-small-en-v1.5** (recall@10 0.310 vs 0.580); **0 cross-user leaks** with 10 users; retrieval only, not an answer-accuracy score ([details](#public-benchmark-locomo-retrieval)) |
 | It works against a real Qdrant server, in a container | Image builds, runs as non-root, memory survives an app restart (2026-11-27, [DEPLOY.md](DEPLOY.md)) |
 | Guarded when exposed | `X-API-Key` on the REST API (the compose file refuses to start without it), bearer key on MCP-over-HTTP (the server refuses to start without it), rate limiting on `/chat` |
-| 191 tests, checked on every push | 189 pass locally; the other 2 need a real Qdrant server and run in CI. CI runs them on Python 3.10 and 3.12, runs the store and MCP server against a real Qdrant server (`qdrant/qdrant:v1.20.0`), builds the Docker image and checks it, runs the real compose stack end to end (a fact survives an app restart), and fails if the eval score drops |
+| 197 tests, checked on every push | 195 pass locally; the other 2 need a real Qdrant server and run in CI. CI runs them on Python 3.10 and 3.12, runs the store and MCP server against a real Qdrant server (`qdrant/qdrant:v1.20.0`), builds the Docker image and checks it, runs the real compose stack end to end (a fact survives an app restart), and fails if the eval score drops |
 
 What is **not** verified yet is just as visible: the real Claude API has been called only by the eval's
 fact extractor (the chat reply path has not been run against it), no confirmed tool call from a Claude Desktop chat (the server starts and lists its tools there),
@@ -294,6 +295,41 @@ ranked-hard 9/10, isolation-hard 6/6, update-hard 6/6, mixed 2/2.
   file actually run. The hard cap (`--max-llm-calls`) is enforced separately on every call and was not
   affected.
 
+### Public benchmark: LoCoMo retrieval
+
+[LoCoMo](https://github.com/snap-research/locomo) (Maharana et al., ACL 2024) has 10 long two-person
+conversations (5,882 turns) and 1,986 questions, each labelled with the turns that hold its answer.
+`evals/locomo_retrieval.py` stores every turn through the normal `add()` path, one user per conversation
+(the speaker's name is kept, and a shared photo's caption is appended), then asks each question through
+`search()`. The score is evidence recall@k: the share of a question's answer-bearing turns found in the top k,
+averaged over questions. That is the same measure as LoCoMo's own RAG evaluation.
+
+Measured on 2026-11-29 (Intel i5-11320H, Python 3.12, in-process Qdrant). Raw output:
+[hash](results/locomo_retrieval_hash.txt), [bge-small](results/locomo_retrieval_fastembed.txt).
+
+| Category | Questions | Hash recall@5 | Hash recall@10 | bge-small recall@5 | bge-small recall@10 |
+|---|---|---|---|---|---|
+| 1 (multi-hop) | 282 | 0.073 | 0.117 | 0.280 | 0.387 |
+| 2 | 321 | 0.253 | 0.330 | 0.613 | 0.679 |
+| 3 | 92 | 0.059 | 0.086 | 0.262 | 0.318 |
+| 4 | 841 | 0.298 | 0.391 | 0.531 | 0.636 |
+| **all (1-4)** | **1,536** | **0.233** | **0.310** | **0.486** | **0.580** |
+
+- At least one evidence turn was in the top 5 for 54.5% of questions with bge-small (26.3% with hash).
+- Isolation held at scale: 0 results from another conversation in 1,536 queries over 10 users, with both embedders.
+- Multi-hop questions (category 1) are the weakest. Their answers are spread over 3.13 evidence turns on
+  average, against 1.06 for category 4, and a single search with the question finds few of them. That is
+  where query decomposition or a reranker would go next.
+- This measures retrieval only. No model writes an answer, and turns are stored raw rather than as extracted
+  facts, so these numbers are **not comparable** with published LoCoMo scores, which are mostly answer accuracy.
+- Category 5 (adversarial, no answer in the conversation) is left out because it has nothing to retrieve.
+  The authors' evaluation code names category 1 (multi-hop) and 5 (adversarial) but not 2-4 individually, so
+  those are shown by number. 3 evidence labels in the dataset could not be parsed, which removed 4 questions.
+- Search latency per question was p50 74 ms / p95 94 ms (hash) and p50 90 ms / p95 114 ms (bge-small,
+  including embedding the question). In-process Qdrant compares against every stored turn; a Qdrant server
+  with its index would be the setup to measure for production latency.
+- The dataset (CC BY-NC 4.0) is not in this repo; the download command is at the top of the script.
+
 ## Roadmap
 
 - [x] Run the evals with a real embedding model and record the numbers (see Evaluation).
@@ -302,5 +338,6 @@ ranked-hard 9/10, isolation-hard 6/6, update-hard 6/6, mixed 2/2.
 - [x] Add a memory-update path (a changed fact replaces the old one).
 - [x] Build the image and run it against a real Qdrant server (2026-11-27, including `docker compose up` via `scripts/compose_smoke.sh`).
 - [x] MCP server (`remember`, `recall`, `forget`) with an opt-in HTTP mode, bearer auth and user pinning.
+- [x] Measure retrieval on a public benchmark (LoCoMo, 2026-11-29; see Evaluation).
 - [ ] Confirm the MCP server inside Claude Desktop (steps written; needs a real desktop run).
 - [ ] Deploy and add the live URL here.
