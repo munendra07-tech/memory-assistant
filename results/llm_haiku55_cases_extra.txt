@@ -1,0 +1,37 @@
+The llm extractor makes one model call per conversation turn: 36 calls planned.
+embedder: fastembed, extractor: llm
+
+case                    category    result  details
+rank2-transport         ranked-hard FAIL    missing=['bicycle'] leaked=[] duplicated=False
+rank2-profession        ranked-hard PASS    
+rank2-animal            ranked-hard PASS    
+rank2-exercise          ranked-hard PASS    
+rank2-dish              ranked-hard PASS    
+rank2-hometown          ranked-hard PASS    
+rank2-callname          ranked-hard PASS    
+rank2-avoid             ranked-hard PASS    
+rank2-sibling           ranked-hard PASS    
+rank2-hand              ranked-hard PASS    
+iso2-baker-banker       isolation-hardPASS    
+iso2-four-users         isolation-hardPASS    
+iso2-empty-vs-busy      isolation-hardPASS    
+iso2-other-updates      isolation-hardPASS    
+iso2-names              isolation-hardPASS    
+iso2-overlap            isolation-hardPASS    
+upd2-three-moves        update-hard PASS    
+upd2-paraphrase-q       update-hard PASS    
+upd2-job-keeps-name     update-hard PASS    
+upd2-likes-accumulate   update-hard PASS    
+upd2-repeat-once        update-hard PASS    
+upd2-attribute-change   update-hard PASS    
+mixed-negation          mixed       PASS    
+mixed-two-facts         mixed       PASS    
+
+isolation-hard6/6
+mixed       2/2
+ranked-hard 9/10
+update-hard 6/6
+overall     23/24
+
+model calls: 44
+tokens used: 11509 input, 2176 output

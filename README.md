@@ -15,11 +15,13 @@ well it all works. Use it as a REST service or plug it into Claude Desktop and o
 | One user can never read or delete another's memories | Enforced on every Qdrant call, tested through the REST API, the MCP tools and over HTTP |
 | A changed fact replaces the old one | Update cases written first; 4 of 6 failed before the feature existed, all pass now |
 | A harder second eval set, written before it was run | 24 cases: **12/24 hash baseline vs 23/24 real model**; isolation 6/6 on both; the one miss is shown ([details](#a-harder-second-set-24-cases)) |
+| A real language model as the fact extractor, measured with token counts | `claude-haiku-5-5`: **27/27** and **23/24**, 81 model calls in all, 21,187 input + 3,900 output tokens, about **$0.004** at list price; the one miss is shown ([details](#with-a-real-language-model-as-the-extractor)) |
 | It works against a real Qdrant server, in a container | Image builds, runs as non-root, memory survives an app restart (2026-11-27, [DEPLOY.md](DEPLOY.md)) |
 | Guarded when exposed | `X-API-Key` on the REST API (the compose file refuses to start without it), bearer key on MCP-over-HTTP (the server refuses to start without it), rate limiting on `/chat` |
 | 161 tests, checked on every push | CI runs them on Python 3.10 and 3.12, runs the store and MCP server against a real Qdrant server (`qdrant/qdrant:v1.20.0`), builds the Docker image and checks it, runs the real compose stack end to end (a fact survives an app restart), and fails if the eval score drops |
 
-What is **not** verified yet is just as visible: no real Claude API run, no Claude Desktop connection test,
+What is **not** verified yet is just as visible: the real Claude API has been called only by the eval's
+fact extractor (the chat reply path has not been run against it), no Claude Desktop connection test,
 no deployment. See [DEPLOY.md](DEPLOY.md) for the full verified / not-verified table.
 
 ## Try it in 30 seconds
@@ -58,8 +60,8 @@ POST /chat {user_id, message}
 - **Updating facts:** single-valued facts carry a key (`lives_in`, `name`, `works_as`, ...). A new
   value for the same key replaces the old one in place: same record, original `created_at` kept,
   old text kept as `previous_text`. Multi-valued facts (likes, possessions) have no key and
-  accumulate. The rule-based extractor assigns keys; the LLM extractor does not yet, so it never
-  replaces.
+  accumulate. Both extractors assign keys; the LLM extractor may only use a fixed list of keys
+  (with a real model it assigned `lives_in` and `works_as` and left likes and possessions keyless).
 - **Duplicate control:** a keyless fact whose embedding is almost identical (cosine >= 0.97) to an
   existing one is not stored twice.
 - **Abuse limits:** `/chat` is rate limited per client address (`RATE_LIMIT_PER_MINUTE`, default 30)
@@ -114,7 +116,8 @@ EXTRACTOR=llm uvicorn app.main:app
 The eval prints how many calls were planned and refuses to start if they exceed `--max-llm-calls`;
 afterwards it prints the calls and tokens actually used, so you can work out the real cost. Set a monthly
 spend limit in the Anthropic console before running anything. The client is tested offline (a fake client
-and real SDK response objects); it has **not** been run against the real API yet.
+and real SDK response objects) and was run against the real API for the extractor eval on 2026-11-28
+([results](#with-a-real-language-model-as-the-extractor)); the reply path has not been.
 
 By default memory is held in Qdrant's in-memory mode and is lost on restart. Set `QDRANT_URL`
 to use a real server. To use a language model set `LLM_API_KEY` and `LLM_MODEL` (and
@@ -207,7 +210,8 @@ How to read this:
   They were too easy, which is why the `ranked` cases exist: the right fact must beat five
   distractors. The hash baseline gets 1 of 6 there, the real model 6 of 6. That is the meaningful comparison.
 - The one remaining failure is the rule-based extractor, which only understands simple "I live in /
-  I like ..." sentences. A language-model extractor is the next step (not yet run).
+  I like ..." sentences. With a language model as the extractor it passes
+  ([below](#with-a-real-language-model-as-the-extractor)).
 - The update cases were written first: before the update feature existed, 4 of the 6 failed.
 - Twenty-seven cases and one model is a small test. Treat the numbers as a regression check and a
   fair comparison, not a benchmark. CI runs the hash baseline and fails below 17 of 27.
@@ -234,10 +238,54 @@ users, multi-step updates and a few mixed cases. Run with `--cases evals/cases_e
 - The hash baseline's 12/24 is a regression guard in CI (`--min-pass 12`), not an achievement.
 - Same caveat as before: 24 more cases is still a small test, not a benchmark.
 
+### With a real language model as the extractor
+
+Measured on 2026-11-28 with `claude-haiku-5-5` as the fact extractor (effort `low`, the code's default;
+`max_tokens` 1024) and bge-small-en-v1.5 as the embedder, so the right-hand column of the tables above is
+the comparison: only the extractor differs.
+
+```bash
+LLM_PROVIDER=anthropic EXTRACTOR_LLM_MODEL=claude-haiku-5-5 \
+  python evals/run_evals.py --extractor llm --embedder fastembed --max-llm-calls 40
+LLM_PROVIDER=anthropic EXTRACTOR_LLM_MODEL=claude-haiku-5-5 \
+  python evals/run_evals.py --extractor llm --embedder fastembed --max-llm-calls 50 --cases evals/cases_extra.jsonl
+```
+
+| Set | Rules extractor | Haiku 5.5 extractor | Model calls (cap) | Input tokens | Output tokens | Cost at list price |
+|---|---|---|---|---|---|---|
+| original, 27 cases | 26/27 | **27/27** | 36 (40) | 9,388 | 1,599 | $0.0017 |
+| harder, 24 cases | 23/24 | **23/24** | 44 (50) | 11,509 | 2,176 | $0.0022 |
+| one-case diagnosis (below) | | | 1 (1) | 290 | 125 | $0.0001 |
+| **total** | | | **81** | **21,187** | **3,900** | **$0.0041** |
+
+Token counts are the `usage` the API returned on each response, summed by the client. Cost is computed
+from them at Haiku 5.5's list price ($0.10 per million input tokens, $0.50 per million output, for prompts
+under 100K tokens); it is not read from an invoice. Output tokens include the model's thinking.
+Raw output: [`results/`](results).
+
+Per category, Haiku 5.5: direct 8/8, isolation 2/2, update 6/6, paraphrase 4/4, ranked 6/6, extraction 1/1;
+ranked-hard 9/10, isolation-hard 6/6, update-hard 6/6, mixed 2/2.
+
+- The rules extractor's one miss on the original set (`implicit-fact`, a fact not stated as "I ...") passes
+  with the language model.
+- The update cases pass (6/6 and 6/6), so the keys the model assigns do trigger replacement.
+- Isolation held in every case: no user's text leaked into another's results.
+- **The one failure is `rank2-transport`, the same case the rules extractor misses.** Expected `bicycle`
+  in the top-1 result for "How does the user get around?". In a separate one-call rerun of that case the
+  model extracted all six facts correctly, including "User owns a bicycle" (no key), and the embedder
+  ranked it 4th of 6, behind "User works as a teacher", "User has a cat" and "User lives in Kochi". So this
+  is a retrieval miss, not an extraction miss; a better extractor does not fix it. (The rerun is a fresh
+  call, so its output could differ from the eval run's; the eval only records pass/fail.)
+- One model, one run per set, no repeats: model output is not deterministic, so a rerun could score
+  differently. These are measurements of one run, not averages.
+- Known harness issue: the "calls planned" line always counts `cases.jsonl` (36), even with `--cases`.
+  For the harder set it printed 36 although 44 calls were made. The hard cap (`--max-llm-calls`) is
+  enforced separately on every call and was not affected.
+
 ## Roadmap
 
 - [x] Run the evals with a real embedding model and record the numbers (see Evaluation).
-- [ ] Run the evals with `--extractor llm` and record the real numbers (client and tests written; not yet run against the API).
+- [x] Run the evals with `--extractor llm` and record the real numbers (2026-11-28, `claude-haiku-5-5`: 27/27 and 23/24, see Evaluation).
 - [x] Let the LLM extractor assign keys, so it can trigger replacement too (keys limited to a fixed list).
 - [x] Add a memory-update path (a changed fact replaces the old one).
 - [x] Build the image and run it against a real Qdrant server (2026-11-27, including `docker compose up` via `scripts/compose_smoke.sh`).

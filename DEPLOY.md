@@ -13,7 +13,7 @@ How to run Memory Assistant in a container and put it on the internet safely.
 | App talking to a real Qdrant **server** (`QDRANT_URL`) | Run on 2026-11-27 with `qdrant/qdrant:v1.20.0` and `EMBEDDER=hash`: a stored fact survived replacing the app container, a request without the key got 401, and another user saw nothing. Run with plain `docker run` on one network; the compose file itself is covered by the next row. **Not run:** fastembed inside Docker, a hosted Qdrant |
 | `qdrant/qdrant:v1.20.0` image tag exists | Checked 2026-11-27: Docker Hub lists the tag and the image pulled (the first pull hit a rate limit, 429; a retry worked) |
 | Real embedding model (fastembed, bge-small-en-v1.5) in the evals | Run; results in the README. **Not run** inside Docker or the server |
-| Claude client (`LLM_PROVIDER=anthropic`) | Tested offline with a fake client and real SDK response objects. **Not run against the real API** |
+| Claude client (`LLM_PROVIDER=anthropic`) | Tested offline with a fake client and real SDK response objects. Run against the real API as the eval's fact extractor on 2026-11-28 (`claude-haiku-5-5`, 81 calls, see README). **The chat reply path has not been run against the real API** |
 | Any real language model, end to end | **Not run.** No key yet |
 | HTTPS, hosting-provider steps below | **Not run.** Written from general practice. Check each provider's current docs. |
 
