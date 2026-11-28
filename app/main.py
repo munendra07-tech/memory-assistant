@@ -15,6 +15,7 @@ from app.extract import FactExtractor, extractor_from_name
 from app.llm import LLM, llm_from_env
 from app.memory import CREATED, UPDATED, MemoryStore
 from app.ratelimit import RateLimiter
+from app.rerank import reranker_from_name
 
 USER_ID_PATTERN = r"^\S+$"
 RECALL_LIMIT = 5
@@ -70,7 +71,8 @@ def _default_store() -> MemoryStore:
             ) from exc
     else:
         client = QdrantClient(":memory:")
-    return MemoryStore(embedder_from_name(os.getenv("EMBEDDER", "hash")), client=client)
+    return MemoryStore(embedder_from_name(os.getenv("EMBEDDER", "hash")), client=client,
+                       reranker=reranker_from_name(os.getenv("RERANKER")))
 
 
 def create_app(

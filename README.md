@@ -16,10 +16,10 @@ well it all works. Use it as a REST service or plug it into Claude Desktop and o
 | A changed fact replaces the old one | Update cases written first; 4 of 6 failed before the feature existed, all pass now |
 | A harder second eval set, written before it was run | 24 cases: **12/24 hash baseline vs 23/24 real model**; isolation 6/6 on both; the one miss is shown ([details](#a-harder-second-set-24-cases)) |
 | A real language model as the fact extractor, measured with token counts | `claude-haiku-5-5`: **27/27** and **23/24**, 81 model calls in all, 21,187 input + 3,900 output tokens, about **$0.004** at list price; the one miss is shown ([details](#with-a-real-language-model-as-the-extractor)) |
-| On a public benchmark (LoCoMo, ACL 2024), the right turn comes back | Evidence recall@5 over 1,536 questions: **0.233 hash baseline vs 0.486 bge-small-en-v1.5** (recall@10 0.310 vs 0.580); **0 cross-user leaks** with 10 users; retrieval only, not an answer-accuracy score ([details](#public-benchmark-locomo-retrieval)) |
+| On a public benchmark (LoCoMo, ACL 2024), the right turn comes back | Evidence recall@5 over 1,536 questions: **0.233 hash baseline vs 0.486 bge-small-en-v1.5** (recall@10 0.310 vs 0.580); an opt-in cross-encoder reranker lifts it to **0.655**, at 611 ms p50 per search; **0 cross-user leaks** with 10 users; retrieval only, not an answer-accuracy score ([details](#public-benchmark-locomo-retrieval)) |
 | It works against a real Qdrant server, in a container | Image builds, runs as non-root, memory survives an app restart (2026-11-27, [DEPLOY.md](DEPLOY.md)) |
 | Guarded when exposed | `X-API-Key` on the REST API (the compose file refuses to start without it), bearer key on MCP-over-HTTP (the server refuses to start without it), rate limiting on `/chat` |
-| 197 tests, checked on every push | 195 pass locally; the other 2 need a real Qdrant server and run in CI. CI runs them on Python 3.10 and 3.12, runs the store and MCP server against a real Qdrant server (`qdrant/qdrant:v1.20.0`), builds the Docker image and checks it, runs the real compose stack end to end (a fact survives an app restart), and fails if the eval score drops |
+| 202 tests, checked on every push | 200 pass locally; the other 2 need a real Qdrant server and run in CI. CI runs them on Python 3.10 and 3.12, runs the store and MCP server against a real Qdrant server (`qdrant/qdrant:v1.20.0`), builds the Docker image and checks it, runs the real compose stack end to end (a fact survives an app restart), and fails if the eval score drops |
 
 What is **not** verified yet is just as visible: the real Claude API has been called only by the eval's
 fact extractor (the chat reply path has not been run against it), no confirmed tool call from a Claude Desktop chat (the server starts and lists its tools there),
@@ -330,6 +330,30 @@ Measured on 2026-11-29 (Intel i5-11320H, Python 3.12, in-process Qdrant). Raw ou
   with its index would be the setup to measure for production latency.
 - The dataset (CC BY-NC 4.0) is not in this repo; the download command is at the top of the script.
 
+#### Second-stage reranking (opt-in, `RERANKER=minilm`)
+
+`app/rerank.py` can re-order the top 50 embedding results with a cross-encoder
+(`Xenova/ms-marco-MiniLM-L-6-v2`, about 80 MB), which reads the question and each memory together.
+Measured on 2026-11-29, same machine ([raw output](results/locomo_retrieval_fastembed_minilm.txt)):
+
+| LoCoMo, bge-small | recall@1 | recall@5 | recall@10 | multi-hop recall@5 | search p50 / p95 |
+|---|---|---|---|---|---|
+| embedding only | 0.244 | 0.486 | 0.580 | 0.280 | 90 / 114 ms |
+| + reranker | **0.443** | **0.655** | **0.710** | **0.416** | 611 / 881 ms |
+
+It is **off by default** because it is a trade-off, not a free upgrade:
+
+- On this repo's own eval sets it is slightly **worse**: 25/27 instead of 26/27, and 22/24 instead of 23/24
+  ([raw](results/evals_cases_fastembed_minilm.txt), [raw](results/evals_cases_extra_fastembed_minilm.txt)).
+  Both new misses need one step of inference: for "Can the user eat chicken?" it ranked "User loves spicy food"
+  above "User is vegetarian", and for "What should I call the user?" it ranked "User works as a tailor" above
+  "User's name is Ishaan". A model trained on web search passages favours the memory that shares the topic.
+- Search gets about 7 times slower on a laptop CPU.
+- So it fits long raw conversation logs, where LoCoMo shows a large gain, better than a small set of short
+  extracted facts. Turn it on with `RERANKER=minilm` (needs the `[local]` extra); `python evals/run_evals.py
+  --reranker minilm` and `python evals/locomo_retrieval.py --reranker minilm` measure it.
+
+
 ## Roadmap
 
 - [x] Run the evals with a real embedding model and record the numbers (see Evaluation).
@@ -339,5 +363,6 @@ Measured on 2026-11-29 (Intel i5-11320H, Python 3.12, in-process Qdrant). Raw ou
 - [x] Build the image and run it against a real Qdrant server (2026-11-27, including `docker compose up` via `scripts/compose_smoke.sh`).
 - [x] MCP server (`remember`, `recall`, `forget`) with an opt-in HTTP mode, bearer auth and user pinning.
 - [x] Measure retrieval on a public benchmark (LoCoMo, 2026-11-29; see Evaluation).
+- [x] Opt-in reranker, measured both ways: +0.169 recall@5 on LoCoMo, -1 case on each own eval set.
 - [ ] Confirm the MCP server inside Claude Desktop (steps written; needs a real desktop run).
 - [ ] Deploy and add the live URL here.

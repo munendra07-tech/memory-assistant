@@ -75,8 +75,10 @@ class MemoryStore:
         client: Optional[QdrantClient] = None,
         collection: str = "memories",
         dedupe_threshold: float = 0.97,
+        reranker=None,
     ) -> None:
         self.embedder = embedder
+        self.reranker = reranker  # optional app.rerank.Reranker; None = embedding order only
         self.client = client or QdrantClient(":memory:")
         self.collection = collection
         self.dedupe_threshold = dedupe_threshold
@@ -182,15 +184,23 @@ class MemoryStore:
             raise ValueError("query must be a non-empty string")
         if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
             raise ValueError("limit must be a positive integer")
+        fetch = max(limit, self.reranker.candidates) if self.reranker else limit
         points = self.client.query_points(
             collection_name=self.collection,
             query=self.embedder.embed(query),
             query_filter=_user_filter(user_id),
-            limit=limit,
-            score_threshold=threshold,
+            limit=fetch,
+            score_threshold=threshold,  # applies to the embedding score, before any reranking
             with_payload=True,
         ).points
-        return [self._to_memory(p) for p in points]
+        memories = [self._to_memory(p) for p in points]
+        if self.reranker and len(memories) > 1:
+            scores = self.reranker.scores(query, [m.text for m in memories])
+            order = sorted(range(len(memories)), key=lambda i: scores[i], reverse=True)
+            memories = [memories[i] for i in order]
+            for m, i in zip(memories, order):
+                m.score = scores[i]
+        return memories[:limit]
 
     def list(self, user_id: str, limit: int = 100) -> list[Memory]:
         user_id = _validate_user_id(user_id)

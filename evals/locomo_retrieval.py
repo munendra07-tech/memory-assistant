@@ -20,6 +20,7 @@ The dataset is not in this repo (licence CC BY-NC 4.0). Download it once:
     curl -L -o .data/locomo/locomo10.json \\
         https://raw.githubusercontent.com/snap-research/locomo/main/data/locomo10.json
     python evals/locomo_retrieval.py --embedder fastembed
+    python evals/locomo_retrieval.py --embedder fastembed --reranker minilm   # second-stage reranking
 """
 
 from __future__ import annotations
@@ -38,6 +39,7 @@ sys.path.insert(0, str(ROOT))
 
 from app.embeddings import embedder_from_name  # noqa: E402
 from app.memory import MemoryStore  # noqa: E402
+from app.rerank import reranker_from_name  # noqa: E402
 
 DEFAULT_DATA = ROOT / ".data" / "locomo" / "locomo10.json"
 KS = (1, 5, 10)
@@ -151,13 +153,17 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--data", type=Path, default=DEFAULT_DATA)
     parser.add_argument("--embedder", choices=["hash", "fastembed"], default="hash")
+    parser.add_argument("--reranker", choices=["none", "minilm"], default="none",
+                        help="re-order the top 50 by embedding with a cross-encoder before taking the top k")
     args = parser.parse_args(argv)
     if not args.data.exists():
         print(f"{args.data} not found; see the download command at the top of this file.")
         return 1
     samples = json.loads(args.data.read_text(encoding="utf-8"))
-    result = evaluate(samples, MemoryStore(embedder_from_name(args.embedder)))
-    print(format_report(result, args.embedder))
+    store = MemoryStore(embedder_from_name(args.embedder), reranker=reranker_from_name(args.reranker))
+    result = evaluate(samples, store)
+    label = args.embedder if args.reranker == "none" else f"{args.embedder}, reranker={args.reranker}"
+    print(format_report(result, label))
     return 0
 
 
