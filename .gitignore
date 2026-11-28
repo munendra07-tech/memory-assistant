@@ -5,3 +5,4 @@ __pycache__/
 .env
 qdrant_data/
 *.egg-info/
+.data/
