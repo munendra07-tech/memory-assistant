@@ -78,10 +78,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    cases_path = args.cases or ROOT / "evals" / "cases.jsonl"
     extractor = None
     budgeted = None
     if args.extractor == "llm":
-        planned = sum(len(c["turns"]) for c in load_cases(ROOT / "evals" / "cases.jsonl"))
+        planned = sum(len(c["turns"]) for c in load_cases(cases_path))
         print(f"The llm extractor makes one model call per conversation turn: {planned} calls planned.")
         if planned > args.max_llm_calls:
             print(f"Refusing to start: {planned} planned calls exceed --max-llm-calls {args.max_llm_calls}.")
@@ -90,7 +91,7 @@ def main(argv: list[str] | None = None) -> int:
         extractor = extractor_from_name("llm", budgeted)
 
     print(f"embedder: {args.embedder}, extractor: {args.extractor}\n")
-    results = run_all(extractor=extractor, embedder=embedder_from_name(args.embedder), cases_path=args.cases)
+    results = run_all(extractor=extractor, embedder=embedder_from_name(args.embedder), cases_path=cases_path)
     by_category: dict[str, list[bool]] = defaultdict(list)
     print(f"{'case':<24}{'category':<12}{'result':<8}details")
     for r in results:

@@ -37,3 +37,24 @@ def test_llm_eval_runs_within_the_cap_and_reports_the_call_count(monkeypatch, ca
     out = capsys.readouterr().out
     assert "model calls: 36" in out
     assert model.calls == 36
+
+
+def test_planned_calls_are_counted_from_the_cases_file_actually_run(monkeypatch, capsys):
+    # cases_extra.jsonl has 44 turns; the default cases.jsonl has 36. A cap of 40 must refuse before any call.
+    model = CountingModel()
+    monkeypatch.setattr(run_evals, "llm_from_env", lambda role=None: model)
+    extra = run_evals.ROOT / "evals" / "cases_extra.jsonl"
+    assert main(["--extractor", "llm", "--max-llm-calls", "40", "--cases", str(extra)]) == 2
+    out = capsys.readouterr().out
+    assert "44 calls planned" in out and "Refusing" in out
+    assert model.calls == 0
+
+
+def test_planned_count_matches_calls_made_for_a_different_cases_file(monkeypatch, capsys):
+    model = CountingModel()
+    monkeypatch.setattr(run_evals, "llm_from_env", lambda role=None: model)
+    extra = run_evals.ROOT / "evals" / "cases_extra.jsonl"
+    assert main(["--extractor", "llm", "--max-llm-calls", "50", "--cases", str(extra)]) == 0
+    out = capsys.readouterr().out
+    assert "44 calls planned" in out and "model calls: 44" in out
+    assert model.calls == 44
