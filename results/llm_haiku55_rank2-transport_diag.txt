@@ -1,0 +1,13 @@
+stored: User lives in Kochi | key: lives_in
+stored: User works as a teacher | key: works_as
+stored: User enjoys painting | key: None
+stored: User has a cat | key: None
+stored: User loves biryani | key: None
+stored: User owns a bicycle | key: None
+rank: User works as a teacher
+rank: User has a cat
+rank: User lives in Kochi
+rank: User owns a bicycle
+rank: User enjoys painting
+rank: User loves biryani
+calls: 1 tokens: 290 in, 125 out
