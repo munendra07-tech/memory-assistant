@@ -14,8 +14,51 @@ def test_config_path_per_os():
     home = Path("/home/u")
     assert c.config_path("Darwin", {}, home) == home / "Library/Application Support/Claude/claude_desktop_config.json"
     assert c.config_path("Linux", {}, home) == home / ".config/Claude/claude_desktop_config.json"
-    win = c.config_path("Windows", {"APPDATA": "/appdata"}, home)
+    win = c.config_path("Windows", {"APPDATA": "/appdata", "LOCALAPPDATA": "/no-such-local"}, home)
     assert win == Path("/appdata/Claude/claude_desktop_config.json")
+
+
+def _win_env(tmp_path):
+    return {"APPDATA": str(tmp_path / "Roaming"), "LOCALAPPDATA": str(tmp_path / "Local")}
+
+
+def _touch(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{}", encoding="utf-8")
+    return path
+
+
+def test_windows_store_install_config_is_found(tmp_path):
+    # The Store build keeps its live config under %LOCALAPPDATA%\Claude-Data\claude_<id>\, not %APPDATA%.
+    live = _touch(tmp_path / "Local" / "Claude-Data" / "claude_abc123" / "claude_desktop_config.json")
+    (tmp_path / "Local" / "Claude-Data" / "README.txt").write_text("x", encoding="utf-8")  # files are ignored
+    assert c.config_path("Windows", _win_env(tmp_path), tmp_path) == live
+
+
+def test_windows_msix_localcache_config_is_found(tmp_path):
+    live = _touch(tmp_path / "Local" / "Packages" / "Claude_abc123" / "LocalCache" / "Roaming" / "Claude"
+                  / "claude_desktop_config.json")
+    assert c.config_path("Windows", _win_env(tmp_path), tmp_path) == live
+
+
+def test_windows_empty_store_folders_fall_back_to_appdata(tmp_path):
+    # Folders without a config file (as on a fresh install) must not be chosen.
+    (tmp_path / "Local" / "Claude-Data" / "claude_abc123").mkdir(parents=True)
+    (tmp_path / "Local" / "Packages" / "Claude_abc123" / "LocalCache" / "Roaming" / "Claude").mkdir(parents=True)
+    expected = tmp_path / "Roaming" / "Claude" / "claude_desktop_config.json"
+    assert c.config_path("Windows", _win_env(tmp_path), tmp_path) == expected
+
+
+def test_windows_existing_classic_config_is_kept(tmp_path):
+    live = _touch(tmp_path / "Roaming" / "Claude" / "claude_desktop_config.json")
+    assert c.config_path("Windows", _win_env(tmp_path), tmp_path) == live
+
+
+def test_windows_two_configs_refuse_to_guess(tmp_path):
+    _touch(tmp_path / "Roaming" / "Claude" / "claude_desktop_config.json")
+    _touch(tmp_path / "Local" / "Claude-Data" / "claude_abc123" / "claude_desktop_config.json")
+    with pytest.raises(ValueError, match="--config"):
+        c.config_path("Windows", _win_env(tmp_path), tmp_path)
 
 
 def test_entry_has_no_cwd_and_no_secrets():

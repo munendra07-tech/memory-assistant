@@ -18,7 +18,7 @@ well it all works. Use it as a REST service or plug it into Claude Desktop and o
 | A real language model as the fact extractor, measured with token counts | `claude-haiku-5-5`: **27/27** and **23/24**, 81 model calls in all, 21,187 input + 3,900 output tokens, about **$0.004** at list price; the one miss is shown ([details](#with-a-real-language-model-as-the-extractor)) |
 | It works against a real Qdrant server, in a container | Image builds, runs as non-root, memory survives an app restart (2026-11-27, [DEPLOY.md](DEPLOY.md)) |
 | Guarded when exposed | `X-API-Key` on the REST API (the compose file refuses to start without it), bearer key on MCP-over-HTTP (the server refuses to start without it), rate limiting on `/chat` |
-| 182 tests, checked on every push | 180 pass locally; the other 2 need a real Qdrant server and run in CI. CI runs them on Python 3.10 and 3.12, runs the store and MCP server against a real Qdrant server (`qdrant/qdrant:v1.20.0`), builds the Docker image and checks it, runs the real compose stack end to end (a fact survives an app restart), and fails if the eval score drops |
+| 187 tests, checked on every push | 185 pass locally; the other 2 need a real Qdrant server and run in CI. CI runs them on Python 3.10 and 3.12, runs the store and MCP server against a real Qdrant server (`qdrant/qdrant:v1.20.0`), builds the Docker image and checks it, runs the real compose stack end to end (a fact survives an app restart), and fails if the eval score drops |
 
 What is **not** verified yet is just as visible: the real Claude API has been called only by the eval's
 fact extractor (the chat reply path has not been run against it), no Claude Desktop connection test,
@@ -144,7 +144,9 @@ python scripts/connect_claude_desktop.py   # check the server, then add it to Cl
 The script first starts the server the way Claude Desktop will and calls `remember`, `recall` and `forget`
 once; if that fails it writes nothing. Otherwise it adds a `memory-assistant` entry to
 `claude_desktop_config.json` (keeping your other servers, after saving a timestamped backup, and refusing to touch
-a file that is not valid JSON). It writes no API key. Memory is kept on disk in
+a file that is not valid JSON). On Windows it uses the config file that already exists, which on a Microsoft
+Store install is under `%LOCALAPPDATA%\Claude-Data\` rather than `%APPDATA%\Claude`; if it finds more than one,
+it stops and asks for `--config`. It writes no API key. Memory is kept on disk in
 `~/.memory-assistant/<embedder>`, so it survives restarting Claude Desktop. Then quit Claude Desktop completely and
 reopen it. Useful flags: `--dry-run` (show, change nothing), `--remove`, `--embedder fastembed` (real model,
 downloads about 130 MB on first use).

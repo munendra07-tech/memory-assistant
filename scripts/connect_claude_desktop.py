@@ -33,15 +33,44 @@ from typing import Optional
 SERVER_NAME = "memory-assistant"
 
 
+CONFIG_NAME = "claude_desktop_config.json"
+
+
+def _windows_candidates(env: dict, home: Path) -> list:
+    """Every place a Windows install of Claude Desktop may keep its config, most specific first.
+
+    The classic installer uses %APPDATA%\\Claude. A Microsoft Store (MSIX) install does not read that
+    folder: on the machine this was checked on, the live config was in
+    %LOCALAPPDATA%\\Claude-Data\\claude_<id>\\. The MSIX private copy of Roaming is also listed.
+    """
+    appdata = Path(env["APPDATA"]) if env.get("APPDATA") else home / "AppData" / "Roaming"
+    local = Path(env["LOCALAPPDATA"]) if env.get("LOCALAPPDATA") else home / "AppData" / "Local"
+    found = []
+    for parent, sub in ((local / "Claude-Data", ()), (local / "Packages", ("LocalCache", "Roaming", "Claude"))):
+        if parent.is_dir():
+            for d in sorted(parent.iterdir()):
+                if d.is_dir() and d.name.lower().startswith("claude_"):
+                    found.append(d.joinpath(*sub, CONFIG_NAME))
+    found.append(appdata / "Claude" / CONFIG_NAME)
+    return found
+
+
 def config_path(system: str, env: dict, home: Path) -> Path:
-    """Where Claude Desktop keeps its config on each OS."""
+    """Where Claude Desktop keeps its config on each OS.
+
+    On Windows, the one candidate that already exists wins. If none exists it falls back to the classic
+    %APPDATA% path. If more than one exists it raises ValueError rather than guess: pass --config.
+    """
     if system == "Darwin":
-        return home / "Library" / "Application Support" / "Claude" / "claude_desktop_config.json"
+        return home / "Library" / "Application Support" / "Claude" / CONFIG_NAME
     if system == "Windows":
-        appdata = env.get("APPDATA")
-        base = Path(appdata) if appdata else home / "AppData" / "Roaming"
-        return base / "Claude" / "claude_desktop_config.json"
-    return home / ".config" / "Claude" / "claude_desktop_config.json"
+        candidates = _windows_candidates(env, home)
+        existing = [p for p in candidates if p.is_file()]
+        if len(existing) > 1:
+            listed = "\n  ".join(str(p) for p in existing)
+            raise ValueError(f"found more than one Claude Desktop config; pick one with --config:\n  {listed}")
+        return existing[0] if existing else candidates[-1]
+    return home / ".config" / "Claude" / CONFIG_NAME
 
 
 def build_entry(python: str, embedder: str, data_dir: str) -> dict:
@@ -136,7 +165,11 @@ def main(argv: Optional[list] = None) -> int:
     parser.add_argument("--skip-check", action="store_true", help="do not start the server first")
     args = parser.parse_args(argv)
 
-    path = args.config or config_path(platform.system(), dict(os.environ), Path.home())
+    try:
+        path = args.config or config_path(platform.system(), dict(os.environ), Path.home())
+    except ValueError as exc:
+        print(f"Stopped: {exc}")
+        return 1
     data_dir = args.data_dir or str(Path.home() / ".memory-assistant" / args.embedder)
     python = sys.executable
     print(f"Claude Desktop config: {path}")
