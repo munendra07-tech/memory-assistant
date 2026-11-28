@@ -69,6 +69,11 @@ def test_entry_has_no_cwd_and_no_secrets():
     assert not any("key" in k.lower() or "token" in k.lower() for k in entry["env"])
 
 
+def test_entry_with_a_qdrant_url_uses_the_server_not_a_folder():
+    entry = c.build_entry("/usr/bin/python3", "hash", "/data/hash", "http://localhost:6333")
+    assert entry["env"] == {"EMBEDDER": "hash", "QDRANT_URL": "http://localhost:6333"}
+
+
 def test_merge_keeps_other_servers_and_settings():
     existing = json.dumps({"theme": "dark", "mcpServers": {"other": {"command": "x"}}})
     out = json.loads(c.merge_config(existing, c.build_entry("py", "hash", "/d")))
@@ -134,3 +139,10 @@ def test_the_server_check_really_starts_the_server_and_round_trips():
 def test_the_server_check_reports_a_server_that_cannot_start():
     problems = c.check_server(sys.executable + "-does-not-exist", "hash")
     assert problems and "could not start" in problems[0]
+
+
+def test_main_with_qdrant_url_writes_the_url(tmp_path):
+    cfg = tmp_path / "cfg.json"
+    assert c.main(["--config", str(cfg), "--skip-check", "--qdrant-url", "http://localhost:6333"]) == 0
+    env = json.loads(cfg.read_text())["mcpServers"]["memory-assistant"]["env"]
+    assert env == {"EMBEDDER": "hash", "QDRANT_URL": "http://localhost:6333"}

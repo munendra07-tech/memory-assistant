@@ -77,3 +77,42 @@ def test_importing_app_main_does_not_open_a_store(tmp_path):
     env.pop("QDRANT_URL", None)
     result = subprocess.run([sys.executable, "-c", code], env=env, cwd=str(ROOT), capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+
+
+def test_a_folder_in_use_gives_a_clear_error(tmp_path, monkeypatch):
+    import app.main as main
+
+    monkeypatch.delenv("QDRANT_URL", raising=False)
+    monkeypatch.setenv("QDRANT_PATH", str(tmp_path / "mem"))
+    monkeypatch.setenv("EMBEDDER", "hash")
+    first = main._default_store()
+    try:
+        with pytest.raises(main.StorageInUse, match="QDRANT_URL"):
+            main._default_store()
+    finally:
+        first.client.close()
+
+
+def test_a_second_mcp_server_on_the_same_folder_exits_with_one_clear_line(tmp_path):
+    """Claude Desktop starts several copies of the server; with a folder, every copy after the first
+    must fail with a message that says what to do, not a traceback."""
+    pytest.importorskip("mcp")
+    import subprocess
+
+    env = dict(os.environ, EMBEDDER="hash", QDRANT_PATH=str(tmp_path / "mem"))
+    for name in ("QDRANT_URL", "MCP_API_KEY", "MCP_USER_ID"):
+        env.pop(name, None)
+    holder = subprocess.Popen(
+        [sys.executable, "-c", "import app.main as m, sys; s = m._default_store(); print('open', flush=True); sys.stdin.read()"],
+        env=env, cwd=str(ROOT), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+    )
+    try:
+        assert holder.stdout.readline().strip() == "open"
+        second = subprocess.run([sys.executable, "-m", "app.mcp_server"], env=env, cwd=str(ROOT),
+                                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+    finally:
+        holder.stdin.close()
+        holder.wait(timeout=30)
+    assert second.returncode == 1
+    assert "already in use by another process" in second.stderr and "QDRANT_URL" in second.stderr
+    assert "Traceback" not in second.stderr

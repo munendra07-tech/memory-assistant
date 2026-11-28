@@ -48,13 +48,26 @@ class ChatResponse(BaseModel):
     memories_updated: list[MemoryOut]
 
 
+class StorageInUse(RuntimeError):
+    """The QDRANT_PATH folder is already open in another process."""
+
+
 def _default_store() -> MemoryStore:
     url = os.getenv("QDRANT_URL")
     path = os.getenv("QDRANT_PATH")
     if url:
         client = QdrantClient(url=url, api_key=os.getenv("QDRANT_API_KEY"))
     elif path:
-        client = QdrantClient(path=path)  # on-disk and single-process: memory survives restarts, no server needed
+        try:
+            client = QdrantClient(path=path)  # on-disk and single-process: memory survives restarts, no server needed
+        except RuntimeError as exc:
+            if "already accessed" not in str(exc):
+                raise
+            raise StorageInUse(
+                f"QDRANT_PATH folder {path} is already in use by another process, and only one process can "
+                "use it at a time. Claude Desktop starts several copies of this server, so use a Qdrant "
+                "server instead: set QDRANT_URL (for example http://localhost:6333) and remove QDRANT_PATH."
+            ) from exc
     else:
         client = QdrantClient(":memory:")
     return MemoryStore(embedder_from_name(os.getenv("EMBEDDER", "hash")), client=client)

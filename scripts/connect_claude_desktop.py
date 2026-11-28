@@ -73,12 +73,17 @@ def config_path(system: str, env: dict, home: Path) -> Path:
     return home / ".config" / "Claude" / CONFIG_NAME
 
 
-def build_entry(python: str, embedder: str, data_dir: str) -> dict:
-    """The config entry. No `cwd` (not a documented field) and no secrets: the package is pip-installed."""
+def build_entry(python: str, embedder: str, data_dir: str, qdrant_url: Optional[str] = None) -> dict:
+    """The config entry. No `cwd` (not a documented field) and no secrets: the package is pip-installed.
+
+    With qdrant_url, every copy of the server Claude Desktop starts shares one Qdrant server. Without it,
+    memory is an on-disk folder that only one process can open at a time.
+    """
+    storage = {"QDRANT_URL": qdrant_url} if qdrant_url else {"QDRANT_PATH": data_dir}
     return {
         "command": python,
         "args": ["-m", "app.mcp_server"],
-        "env": {"EMBEDDER": embedder, "QDRANT_PATH": data_dir},
+        "env": {"EMBEDDER": embedder, **storage},
     }
 
 
@@ -138,16 +143,21 @@ async def _round_trip(python: str, env: dict, cwd: str) -> list:
     return problems
 
 
-def check_server(python: str, embedder: str) -> list:
+def check_server(python: str, embedder: str, qdrant_url: Optional[str] = None) -> list:
     """Start the server the way Claude Desktop will and use it once. Returns a list of problems (empty = ok).
 
     It runs from a temporary folder, so it only works if the package is properly pip-installed, which is
-    exactly what Claude Desktop needs. It uses a throwaway storage folder, never your real memory.
+    exactly what Claude Desktop needs. Without qdrant_url it uses a throwaway storage folder, never your
+    real memory. With qdrant_url it uses that server under a random user id and deletes what it stored.
     """
     with tempfile.TemporaryDirectory() as scratch:
-        env = dict(os.environ, EMBEDDER=embedder, QDRANT_PATH=str(Path(scratch) / "mem"))
-        for name in ("QDRANT_URL", "MCP_API_KEY", "MCP_USER_ID"):
+        env = dict(os.environ, EMBEDDER=embedder)
+        for name in ("QDRANT_URL", "QDRANT_PATH", "MCP_API_KEY", "MCP_USER_ID"):
             env.pop(name, None)
+        if qdrant_url:
+            env["QDRANT_URL"] = qdrant_url
+        else:
+            env["QDRANT_PATH"] = str(Path(scratch) / "mem")
         try:
             return asyncio.run(_round_trip(python, env, scratch))
         except Exception as exc:  # report, do not crash: the caller prints the fix
@@ -159,6 +169,9 @@ def main(argv: Optional[list] = None) -> int:
     parser.add_argument("--embedder", choices=["hash", "fastembed"], default="hash",
                         help="hash: instant, word-overlap only. fastembed: real model, downloads ~130 MB on first use")
     parser.add_argument("--data-dir", default=None, help="where memory is kept (default ~/.memory-assistant/<embedder>)")
+    parser.add_argument("--qdrant-url", default=None,
+                        help="use a Qdrant server (e.g. http://localhost:6333) instead of a folder. Recommended: "
+                             "Claude Desktop starts several copies of the server, and a folder allows only one")
     parser.add_argument("--config", type=Path, default=None, help="path to claude_desktop_config.json (default: auto)")
     parser.add_argument("--dry-run", action="store_true", help="print the result, write nothing")
     parser.add_argument("--remove", action="store_true", help="remove the memory-assistant entry")
@@ -179,7 +192,7 @@ def main(argv: Optional[list] = None) -> int:
     else:
         if not args.skip_check:
             print("Checking the server starts and works (remember / recall / forget)...")
-            problems = check_server(python, args.embedder)
+            problems = check_server(python, args.embedder, args.qdrant_url)
             if problems:
                 print("The server check FAILED, so nothing was written:")
                 for p in problems:
@@ -188,7 +201,7 @@ def main(argv: Optional[list] = None) -> int:
                 print(f"  {python}")
                 return 1
             print("  ok")
-        entry = build_entry(python, args.embedder, data_dir)
+        entry = build_entry(python, args.embedder, data_dir, args.qdrant_url)
 
     existing = path.read_text(encoding="utf-8") if path.exists() else ""
     try:
@@ -203,7 +216,8 @@ def main(argv: Optional[list] = None) -> int:
     backup = write_with_backup(path, new_text)
     if backup:
         print(f"Backup of the old config: {backup}")
-    print("Removed the entry." if args.remove else f"Added '{SERVER_NAME}'. Memory is stored in {data_dir}")
+    where = args.qdrant_url or data_dir
+    print("Removed the entry." if args.remove else f"Added '{SERVER_NAME}'. Memory is stored in {where}")
     print("\nNext: quit Claude Desktop completely (including the tray icon) and reopen it.")
     print("Then check the tools menu for remember / recall / forget, and try:")
     print('  "Remember that my favourite language is Python."  ->  new chat  ->  "What is my favourite language?"')

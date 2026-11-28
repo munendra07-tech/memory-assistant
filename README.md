@@ -18,10 +18,10 @@ well it all works. Use it as a REST service or plug it into Claude Desktop and o
 | A real language model as the fact extractor, measured with token counts | `claude-haiku-5-5`: **27/27** and **23/24**, 81 model calls in all, 21,187 input + 3,900 output tokens, about **$0.004** at list price; the one miss is shown ([details](#with-a-real-language-model-as-the-extractor)) |
 | It works against a real Qdrant server, in a container | Image builds, runs as non-root, memory survives an app restart (2026-11-27, [DEPLOY.md](DEPLOY.md)) |
 | Guarded when exposed | `X-API-Key` on the REST API (the compose file refuses to start without it), bearer key on MCP-over-HTTP (the server refuses to start without it), rate limiting on `/chat` |
-| 187 tests, checked on every push | 185 pass locally; the other 2 need a real Qdrant server and run in CI. CI runs them on Python 3.10 and 3.12, runs the store and MCP server against a real Qdrant server (`qdrant/qdrant:v1.20.0`), builds the Docker image and checks it, runs the real compose stack end to end (a fact survives an app restart), and fails if the eval score drops |
+| 191 tests, checked on every push | 189 pass locally; the other 2 need a real Qdrant server and run in CI. CI runs them on Python 3.10 and 3.12, runs the store and MCP server against a real Qdrant server (`qdrant/qdrant:v1.20.0`), builds the Docker image and checks it, runs the real compose stack end to end (a fact survives an app restart), and fails if the eval score drops |
 
 What is **not** verified yet is just as visible: the real Claude API has been called only by the eval's
-fact extractor (the chat reply path has not been run against it), no Claude Desktop connection test,
+fact extractor (the chat reply path has not been run against it), no confirmed tool call from a Claude Desktop chat (the server starts and lists its tools there),
 no deployment. See [DEPLOY.md](DEPLOY.md) for the full verified / not-verified table.
 
 ## Try it in 30 seconds
@@ -138,17 +138,24 @@ python -m app.mcp_server        # speaks MCP over stdio; clients launch this the
 
 ```bash
 pip install -e ".[mcp]"                    # once, from this folder
-python scripts/connect_claude_desktop.py   # check the server, then add it to Claude Desktop
+docker run -d --name memory-assistant-qdrant --restart unless-stopped   -p 127.0.0.1:6333:6333 -v memory_assistant_qdrant:/qdrant/storage qdrant/qdrant:v1.20.0
+python scripts/connect_claude_desktop.py --qdrant-url http://127.0.0.1:6333   # check, then add it to Claude Desktop
 ```
+
+Use a Qdrant server for Claude Desktop, not a folder. Claude Desktop starts more than one copy of an MCP
+server: on 2026-11-29 it started one for chat, and its retries to start more for Cowork and Code sessions failed
+9 times in about 4 minutes because the on-disk folder (`QDRANT_PATH`) allows one process at a time. With
+`--qdrant-url`, every copy shares the one server. A copy that does find the folder in use now exits with one line
+saying to use `QDRANT_URL`, instead of a traceback.
 
 The script first starts the server the way Claude Desktop will and calls `remember`, `recall` and `forget`
 once; if that fails it writes nothing. Otherwise it adds a `memory-assistant` entry to
 `claude_desktop_config.json` (keeping your other servers, after saving a timestamped backup, and refusing to touch
 a file that is not valid JSON). On Windows it uses the config file that already exists, which on a Microsoft
 Store install is under `%LOCALAPPDATA%\Claude-Data\` rather than `%APPDATA%\Claude`; if it finds more than one,
-it stops and asks for `--config`. It writes no API key. Memory is kept on disk in
-`~/.memory-assistant/<embedder>`, so it survives restarting Claude Desktop. Then quit Claude Desktop completely and
-reopen it. Useful flags: `--dry-run` (show, change nothing), `--remove`, `--embedder fastembed` (real model,
+it stops and asks for `--config`. It writes no API key. With `--qdrant-url` memory lives in the Qdrant server's
+volume; without it, memory is kept on disk in `~/.memory-assistant/<embedder>` (fine for a single client, not
+for Claude Desktop). Then quit Claude Desktop completely and reopen it. Useful flags: `--dry-run` (show, change nothing), `--remove`, `--embedder fastembed` (real model,
 downloads about 130 MB on first use).
 
 The entry it writes is just:
@@ -156,13 +163,15 @@ The entry it writes is just:
 ```json
 { "mcpServers": { "memory-assistant": {
     "command": "/path/to/your/python", "args": ["-m", "app.mcp_server"],
-    "env": { "EMBEDDER": "hash", "QDRANT_PATH": "/home/you/.memory-assistant/hash" } } } }
+    "env": { "EMBEDDER": "hash", "QDRANT_URL": "http://127.0.0.1:6333" } } } }
 ```
 
 (There is no `cwd`: it is not a documented field, so the package is pip-installed instead.) On-disk mode lets
 one process use the folder at a time. For a shared or multi-client setup use `QDRANT_URL` with a Qdrant server.
 The script and the config it writes are tested end to end here (including launching the server from the written
-config in a separate process and recalling a stored fact); **a real Claude Desktop run has not been confirmed yet.**
+config in a separate process and recalling a stored fact). On a real Claude Desktop (Windows, Store build,
+2026-11-29) the server started and answered `initialize` and `tools/list`; **a `remember` / `recall` call from a
+Desktop chat has not been confirmed yet.**
 
 For a server other machines can reach, there is an opt-in HTTP mode with a required bearer key:
 

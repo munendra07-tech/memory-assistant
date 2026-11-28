@@ -36,7 +36,7 @@ from typing import Optional
 
 from mcp.server.fastmcp import FastMCP
 
-from app.main import RECALL_THRESHOLD, _default_store
+from app.main import RECALL_THRESHOLD, StorageInUse, _default_store
 from app.memory import MemoryStore
 
 MAX_RECALL_RESULTS = 20
@@ -153,7 +153,10 @@ def main(argv: Optional[list] = None) -> None:
     key = os.getenv("MCP_API_KEY", "")
     if args.http and not key:
         raise SystemExit("MCP_API_KEY is not set: refusing to serve HTTP without authentication.")
-    server = create_server(pinned_user=os.getenv("MCP_USER_ID") or None)
+    try:
+        server = create_server(pinned_user=os.getenv("MCP_USER_ID") or None)
+    except StorageInUse as exc:
+        raise SystemExit(f"memory-assistant: {exc}")  # one clear line in the client's log, not a traceback
     if not args.http:
         server.run()
         return
