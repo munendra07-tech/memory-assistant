@@ -86,6 +86,7 @@ in-memory mode and **loses everything on restart**.)
 | `EXTRACTOR` | Optional | `rules` (default) or `llm`, which needs a real model |
 | `EXTRACTOR_LLM_MODEL`, `REPLY_LLM_MODEL` | Optional | A separate model for fact extraction / chat replies (also `*_LLM_EFFORT`, `*_LLM_MAX_TOKENS`). Fall back to `LLM_MODEL` |
 | `EMBEDDER` | Optional | `hash` (default, offline baseline) or `fastembed` (needs the `[local]` extra) |
+| `RERANKER` | Optional | `none` (default) or `minilm`: re-orders the top 50 by embedding with a cross-encoder (`[local]` extra, ~80 MB download). On LoCoMo it raised recall@5 from 0.486 to 0.655, but search p50 went from 90 ms to 611 ms on a laptop CPU, and it lost one case on each of the repo's own eval sets (see README) |
 | `RATE_LIMIT_PER_MINUTE` | Optional | Calls to `/chat` per client address per minute. Default 30, `0` disables |
 | `PORT` | Set by most hosts | Port the server listens on. Default 8000 |
 | `MCP_API_KEY` | For MCP over HTTP | Required by `python -m app.mcp_server --http`; clients send `Authorization: Bearer <key>`. The server exits without it |
