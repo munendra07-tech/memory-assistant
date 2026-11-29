@@ -26,6 +26,8 @@ What is **not** verified yet is just as visible: the real Claude API has been ca
 fact extractor and the chat reply path (no other model has), no confirmed tool call from a Claude Desktop chat (the server starts and lists its tools there),
 no deployment. See [DEPLOY.md](DEPLOY.md) for the full verified / not-verified table.
 
+Why it is built this way, with the trade-offs and what is not done: [docs/DESIGN.md](docs/DESIGN.md).
+
 ## Try it in 30 seconds
 
 ```bash
