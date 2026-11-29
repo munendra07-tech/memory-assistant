@@ -1,0 +1,42 @@
+LongMemEval-S retrieval, embedder: hash
+
+scored questions: 419 | skipped: {'abstention': 30, 'no user-side evidence': 51}
+documents cut to 2000 chars: 684 turns | blank turns not indexed: 7
+run time: 204 s
+
+### Session-level (one document per session)
+
+| Question type | Questions | any@5 | all@5 | any@10 | all@10 | nDCG@10 |
+|---|---|---|---|---|---|---|
+| knowledge-update | 72 | 0.958 | 0.708 | 0.986 | 0.806 | 0.774 |
+| multi-session | 121 | 0.843 | 0.421 | 0.934 | 0.587 | 0.630 |
+| single-session-assistant | 5 | 1.000 | 1.000 | 1.000 | 1.000 | 0.900 |
+| single-session-preference | 30 | 0.467 | 0.467 | 0.567 | 0.567 | 0.392 |
+| single-session-user | 64 | 0.734 | 0.734 | 0.859 | 0.859 | 0.692 |
+| temporal-reasoning | 127 | 0.748 | 0.425 | 0.843 | 0.575 | 0.561 |
+| **all** | 419 | 0.792 | 0.530 | 0.878 | 0.666 | 0.629 |
+
+### Turn-level (one document per user turn)
+
+| Question type | Questions | any@5 | all@5 | any@10 | all@10 | any@50 | all@50 |
+|---|---|---|---|---|---|---|---|
+| knowledge-update | 72 | 0.819 | 0.611 | 0.917 | 0.736 | 1.000 | 0.889 |
+| multi-session | 121 | 0.686 | 0.198 | 0.810 | 0.314 | 0.959 | 0.636 |
+| single-session-assistant | 5 | 0.600 | 0.600 | 0.600 | 0.600 | 0.800 | 0.800 |
+| single-session-preference | 30 | 0.267 | 0.167 | 0.333 | 0.267 | 0.867 | 0.733 |
+| single-session-user | 64 | 0.688 | 0.688 | 0.844 | 0.844 | 0.953 | 0.953 |
+| temporal-reasoning | 127 | 0.622 | 0.283 | 0.693 | 0.386 | 0.929 | 0.803 |
+| **all** | 419 | 0.659 | 0.372 | 0.761 | 0.489 | 0.947 | 0.788 |
+
+### Turn-level results scored per session (authors' turn2session)
+
+| Question type | Questions | any@5 | all@5 | any@10 | all@10 | nDCG@10 |
+|---|---|---|---|---|---|---|
+| knowledge-update | 72 | 0.847 | 0.653 | 0.944 | 0.778 | 0.653 |
+| multi-session | 121 | 0.736 | 0.248 | 0.835 | 0.364 | 0.421 |
+| single-session-assistant | 5 | 0.600 | 0.600 | 0.800 | 0.800 | 0.658 |
+| single-session-preference | 30 | 0.267 | 0.267 | 0.400 | 0.400 | 0.222 |
+| single-session-user | 64 | 0.719 | 0.719 | 0.875 | 0.875 | 0.677 |
+| temporal-reasoning | 127 | 0.646 | 0.331 | 0.748 | 0.480 | 0.429 |
+| **all** | 419 | 0.690 | 0.420 | 0.802 | 0.556 | 0.491 |
+

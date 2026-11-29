@@ -84,7 +84,7 @@ baselines (17/27 and 12/24) so a regression cannot slip in quietly.
 
 - The two case sets are small, hand-written and synthetic (51 cases). They show the method works, not how it
   performs on real users.
-- LoCoMo here measures **retrieval only** (evidence recall@k, raw turns stored). It is not comparable with published
+- LoCoMo and LongMemEval here measure **retrieval only** (evidence recall@k, raw turns stored, so the replace-a-fact feature is not exercised). It is not comparable with published
   LoCoMo scores, which are mostly answer accuracy.
 - Multi-hop questions are the weakest (recall@5 of 0.280 with bge-small; 0.416 with the reranker).
 - Nothing is deployed. There is no TLS, no per-user keys and no MCP rate limit (see [DEPLOY.md](../DEPLOY.md)).

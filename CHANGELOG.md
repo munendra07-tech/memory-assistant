@@ -17,6 +17,8 @@ All notable changes. Numbers are measured and tied to raw files in [`results/`](
   counted, and cost is computed from token counts (about $0.005 in all).
 - **Public benchmark:** LoCoMo retrieval (1,536 questions, 10 users): evidence recall@5 0.486 with bge-small against 0.233
   for the offline baseline, 0 cross-user results.
+- **Second public benchmark:** LongMemEval-S retrieval (419 scored questions, the authors' protocol, metric code checked against theirs):
+  session-level recall_all@10 0.938 with bge-small against 0.666 for the offline baseline; retrieval only.
 - **Opt-in reranker** (`RERANKER=minilm`): recall@5 0.655 on LoCoMo, slightly worse on this repo's own short-fact sets
   (25/27 and 22/24 against 26/27 and 23/24) and about 7 times slower, so it is off by default.
 - **A harder second eval set** (24 cases, written and committed before they were run) and `docs/DESIGN.md`.
