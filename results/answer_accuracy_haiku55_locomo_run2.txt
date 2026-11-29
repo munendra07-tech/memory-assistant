@@ -1,0 +1,24 @@
+392 LoCoMo + 0 LongMemEval questions, arms ['none', 'memory', 'rerank']: 2352 model calls planned.
+answering model: claude-haiku-5-5, judge: claude-haiku-5-5, effort: low, k=10, embedder: fastembed, reranker: minilm, seed 0
+
+## locomo
+
+| Category | n | none acc | memory acc | rerank acc | memory evidence recall@k | rerank evidence recall@k | memory hurt / helped |
+|---|---|---|---|---|---|---|---|
+| 1 | 100 | 0.010 | 0.260 | 0.380 | 0.397 | 0.536 | 0 / 25 |
+| 2 | 100 | 0.000 | 0.170 | 0.220 | 0.630 | 0.750 | 0 / 17 |
+| 3 | 92 | 0.109 | 0.348 | 0.467 | 0.318 | 0.466 | 5 / 27 |
+| 4 | 100 | 0.020 | 0.640 | 0.760 | 0.680 | 0.870 | 0 / 62 |
+| **all** | 392 | 0.033 | 0.355 | 0.457 | 0.510 | 0.659 | 5 / 131 |
+
+none: 13/392 judged correct (95% Wilson interval 0.019-0.056), mean token F1 0.037
+memory: 139/392 judged correct (95% Wilson interval 0.309-0.403), mean token F1 0.283
+rerank: 179/392 judged correct (95% Wilson interval 0.408-0.506), mean token F1 0.341
+
+judge replies that were neither yes nor no (counted wrong): 0; failed calls (counted wrong): 0
+'memory hurt / helped' compares the memory arm with the no-memory arm: hurt = right without memory, wrong with it; helped = the reverse.
+
+model calls: 2352 (cap 2352); tokens: 942224 input, 165899 output (answers 672211 in / 78796 out, judge 270013 in / 87103 out)
+cost at list price ($0.1/M in, $0.5/M out): $0.1772
+retrieval 3357 s, total 8395 s
+raw output: results\answer_accuracy_haiku55_locomo_raw.jsonl
