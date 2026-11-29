@@ -1,0 +1,45 @@
+# Resume and profile text (draft)
+
+Every number below is measured and has a raw file in `results/` or a command in the README. Edit the wording to
+your own voice, and only keep a line you can explain. Do not add numbers that are not in the repo.
+
+## Resume bullets (pick 3 or 4)
+
+- Built **Memory Assistant**, a per-user long-term memory service (FastAPI, Qdrant, MCP server for Claude Desktop):
+  stores facts, retrieves them by meaning, replaces a fact when it changes, and keeps each user's data separate.
+- Evaluated retrieval on two public benchmarks, using the authors' own protocols: **LoCoMo** evidence recall@5
+  **0.486** (1,536 questions, 10 users) and **LongMemEval-S** session recall_all@10 **0.938** (419 questions);
+  0 results from another user across all 1,536 LoCoMo queries.
+- Measured an opt-in cross-encoder reranker and reported where it hurts: LoCoMo recall@5 0.486 -> 0.655 and
+  LongMemEval turn-level all@5 0.613 -> 0.788, but lower on two small question types and about 1.7 times slower, so it
+  ships off by default.
+- Added an MCP server with bearer-key auth and a pinned user id, on-disk and server Qdrant storage, and a CI pipeline
+  of 5 jobs (two Python versions, a real Qdrant server, Docker build, full Docker Compose run).
+- Measured a Claude-based fact extractor and chat reply path with a hard call cap: 27/27 and 23/24 for extraction,
+  26/27 and 23/24 end to end, 0 answers leaking another user's data.
+- Opened a pull request to **fastembed** (Qdrant's embedding library) that chains the original download error
+  (open; not merged at the time of writing).
+
+## Profile / repo description (about 60 words)
+
+Per-user long-term memory for AI assistants. FastAPI and Qdrant behind a REST API and an MCP server that Claude
+Desktop can use. Measured on LoCoMo (recall@5 0.486, 0.655 with an opt-in reranker) and LongMemEval-S, with every
+claim linked to a raw result file, including the cases where the reranker is worse.
+
+## Two-minute interview story
+
+1. **Problem:** assistants forget between chats, and a shared memory store can leak one user's data to another.
+2. **Design:** one Qdrant point per memory, a user filter on every call, keyed facts replaced in place, near-duplicates
+   skipped at cosine 0.97 (see `docs/DESIGN.md`, 8 decisions).
+3. **Evidence:** two public benchmarks with the authors' metrics, checked against their code; every number links to a
+   file.
+4. **A surprise:** the reranker lifts multi-turn questions a lot, yet lowers the small preference and assistant
+   categories, so it is opt-in. I report that rather than hiding it.
+5. **Limits I state myself:** retrieval only (no answer accuracy on these benchmarks yet), one run per setting, small
+   categories are noisy.
+
+## Do not claim
+
+- That the fastembed PR is merged, or anything about Mem0 (no PR is open there).
+- Answer accuracy on LoCoMo or LongMemEval (not measured).
+- That scores are comparable with published leaderboards (different metric and split).
