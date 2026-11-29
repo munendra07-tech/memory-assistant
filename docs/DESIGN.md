@@ -1,0 +1,113 @@
+# Design notes
+
+Why Memory Assistant is built the way it is: the decisions, what each one costs, and the evidence behind it.
+Numbers come from the raw files in [`results/`](../results) and are repeated in the [README](../README.md);
+none of them is read from an invoice or a leaderboard.
+
+## What it is, and what it is not
+
+A per-user long-term memory layer for AI assistants. It stores short facts about each person, finds the
+relevant ones for a question, and keeps one person's memories invisible to everyone else. It has three front
+doors over the same store: a REST API (`/chat`), an MCP server over stdio, and an MCP server over HTTP with a key.
+
+It is **not** a chatbot, a general RAG system, or a hosted product. Nothing here is deployed publicly, and the
+evaluations are small or retrieval-only (see "Known limits").
+
+## Shape
+
+```
+REST /chat ──┐
+MCP stdio  ──┼──►  MemoryStore (app/memory.py)  ──►  Qdrant (in-memory, a folder, or a server)
+MCP HTTP   ──┘        │
+                      ├─ Embedder (hash baseline | fastembed bge-small)
+                      └─ optional Reranker (cross-encoder, off by default)
+```
+
+One memory is one Qdrant point: the vector is the embedding of the text, and the payload holds `user_id`,
+`text`, `created_at`, and optionally `key`, `previous_text` and `updated_at`. `/chat` does three things in
+order: recall (search this user's memories), answer (give them to the model as context), remember (extract new
+facts from the message and store them). The MCP tools skip the model entirely: the calling assistant decides
+what is worth remembering.
+
+## Decisions and their costs
+
+**1. Isolation by a filter on every call, in one shared collection.**
+Every read, write and delete filters on `user_id`. *Why:* one collection is simple to run and back up.
+*Cost:* the guarantee depends on never forgetting the filter; a collection per user would isolate harder but
+costs more to operate. *Evidence:* isolation is tested through the REST API, the store, the MCP tools, HTTP
+mode and a real Qdrant server, and held with 0 results from another user in 1,536 LoCoMo queries over 10 users
+with both embedders.
+
+**2. A fact with a key replaces the old value in place.**
+"I live in Pune" then "I live in Delhi" leaves one memory, with the old text kept as `previous_text` and the
+original `created_at`. *Why:* an append-only log would keep returning the stale city. *Cost:* it only works when
+the extractor assigns the key; keyless facts (likes, possessions) accumulate, and a keyless fact that is almost
+identical (cosine >= 0.97) to an existing one is skipped. The LLM extractor may only use a fixed list of keys,
+so a model cannot invent new ones.
+
+**3. A hash embedder as the baseline, a real model as the measured upgrade.**
+The hash embedder needs no download, so tests and CI run offline; it is a word-overlap baseline, not a product.
+*Evidence:* on the 27 original cases it scores 17/27 against 26/27 for bge-small, and on the ranking cases (right
+fact among six, must be top-1) 1/6 against 6/6. On LoCoMo retrieval, recall@5 is 0.233 against 0.486.
+
+**4. Rule-based extraction by default, an LLM extractor as an option.**
+Rules are free and predictable but only understand simple "I ..." sentences. With `claude-haiku-5-5` the
+original 27 cases went from 26/27 to 27/27 (single run, 36 calls, about $0.0017 at list price), including the one
+case rules cannot do ("Honestly, Pune has been home for five years now."). On the 24 harder cases both score 23/24.
+*Cost:* a model call per message, and non-deterministic output.
+
+**5. The reranker is off by default.**
+A cross-encoder re-orders the top 50 results. On LoCoMo it raises recall@5 from 0.486 to 0.655 (recall@1 from 0.244
+to 0.443). On this repo's own short-fact cases it is slightly worse (25/27 against 26/27, and 22/24 against 23/24),
+and search is about 7 times slower on a laptop CPU (p50 611 ms against 90 ms). *Decision rule:* it fits long raw
+conversation logs, not a small set of extracted facts, so it is opt-in (`RERANKER=minilm`) and the trade-off is written down.
+
+**6. The MCP server makes no model calls.**
+The calling assistant decides what to remember and passes the text in. *Why:* it needs no API key and costs nothing
+to run. In HTTP mode it refuses to start without `MCP_API_KEY`, compares the bearer token in constant time, and can
+pin every call to one user with `MCP_USER_ID` (the `user_id` argument is then ignored). *Cost:* the tool signature
+still requires `user_id`, and one shared key means anyone holding it is the pinned user.
+
+**7. Claude Desktop needs a Qdrant server, not a folder.**
+Found on a real Desktop (Windows, 2026-11-29): it started one copy of the server for chat, and its attempts to
+start more for other sessions failed because the on-disk folder (`QDRANT_PATH`) allows one process at a time.
+So the connect script defaults to a server (`--qdrant-url`), and a copy that finds the folder in use now exits with
+one line saying so. A related bug was found by a test: importing the web module built the app, which opened the
+store, so the MCP server opened the same folder twice in one process; `app` is now created on first lookup.
+
+**8. How the evaluations are run.**
+Cases are written and committed before they are run (the 24 harder cases were), failures stay in the tables,
+matching is strict, model calls are capped and counted, and cost is computed from token counts. CI gates the offline
+baselines (17/27 and 12/24) so a regression cannot slip in quietly.
+
+## Known limits
+
+- The two case sets are small, hand-written and synthetic (51 cases). They show the method works, not how it
+  performs on real users.
+- LoCoMo here measures **retrieval only** (evidence recall@k, raw turns stored). It is not comparable with published
+  LoCoMo scores, which are mostly answer accuracy.
+- Multi-hop questions are the weakest (recall@5 of 0.280 with bge-small; 0.416 with the reranker).
+- Nothing is deployed. There is no TLS, no per-user keys and no MCP rate limit (see [DEPLOY.md](../DEPLOY.md)).
+- A `remember` / `recall` call from a real Claude Desktop chat is not confirmed yet; the server starting and
+  answering `initialize` and `tools/list` there is.
+
+## What I would do next
+
+1. Query decomposition for multi-hop questions, measured on LoCoMo category 1.
+2. An answer-accuracy run on a sample of LoCoMo with a model as judge, inside a fixed spend cap, so the result can
+   be compared with published numbers and not only with this repo's baselines.
+3. Per-user keys, TLS behind a proxy and OpenTelemetry traces, then a small public deployment.
+
+## Questions I should be able to answer
+
+- *Why filter by `user_id` instead of one collection per user?* Simplicity and cost; the price is that the filter
+  must never be skipped, which is why isolation is tested at every layer and at scale.
+- *What happens when a fact changes?* If it has a key, it is replaced in place and the old text is kept; otherwise
+  it accumulates. The key comes from the extractor.
+- *Why is your best retrieval setting not the default?* The reranker helps long logs and hurts short facts on
+  this repo's own sets, and is 7 times slower; I report both.
+- *Why are your LoCoMo numbers not comparable with papers?* They measure whether the evidence turn is retrieved,
+  not whether a model answers correctly.
+- *What did you build and what did an AI assistant build?* I built it with Claude Code as a pair. What I can
+  stand behind is the verification: every claim in the README is tied to a command, a test or a raw file, the
+  failures are kept, and I can explain each design decision above.
