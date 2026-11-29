@@ -10,6 +10,9 @@ your own voice, and only keep a line you can explain. Do not add numbers that ar
 - Evaluated retrieval on two public benchmarks, using the authors' own protocols: **LoCoMo** evidence recall@5
   **0.486** (1,536 questions, 10 users) and **LongMemEval-S** session recall_all@10 **0.938** (419 questions);
   0 results from another user across all 1,536 LoCoMo queries.
+- Measured end-to-end answer accuracy with and without memory (`claude-haiku-5-5` answering, same model judging, two runs
+  on a sample): LoCoMo 0.020-0.033 with no memory against 0.355-0.372 with memory and 0.449-0.457 with the reranker;
+  LongMemEval-S 0.008-0.015 against 0.777-0.815 and 0.831-0.862. About $0.53 of API spend, with hard call and dollar caps.
 - Measured an opt-in cross-encoder reranker and reported where it hurts: LoCoMo recall@5 0.486 -> 0.655 and
   LongMemEval turn-level all@5 0.613 -> 0.788, but lower on two small question types and about 1.7 times slower, so it
   ships off by default.
@@ -35,11 +38,13 @@ claim linked to a raw result file, including the cases where the reranker is wor
    file.
 4. **A surprise:** the reranker lifts multi-turn questions a lot, yet lowers the small preference and assistant
    categories, so it is opt-in. I report that rather than hiding it.
-5. **Limits I state myself:** retrieval only (no answer accuracy on these benchmarks yet), one run per setting, small
-   categories are noisy.
+5. **Limits I state myself:** the retrieval benchmarks are retrieval only; answer accuracy was measured on samples, twice,
+   with the same model as judge and no human grading; run-to-run movement is up to about 4 points; small categories
+   are noisy.
 
 ## Do not claim
 
 - That the fastembed PR is merged, or anything about Mem0 (no PR is open there).
-- Answer accuracy on LoCoMo or LongMemEval (not measured).
+- Answer accuracy as a score comparable with published ones: it was measured on samples (392 LoCoMo and 130 LongMemEval
+  questions), twice, with the answering model also acting as the judge and no human grading.
 - That scores are comparable with published leaderboards (different metric and split).
