@@ -3,6 +3,20 @@
 All notable changes. Numbers are measured and tied to raw files in [`results/`](results) or to a command in the
 [README](README.md); where something was run once or by hand, it says so.
 
+## Unreleased
+
+### Added
+- **Answer accuracy with and without memory** (`evals/answer_accuracy.py`), `claude-haiku-5-5` answering and
+  judging, top 10 memories from bge-small, one run on a stratified sample: LoCoMo (392 questions) 0.020 with no
+  memory, 0.372 with memory, 0.449 with the reranker; LongMemEval-S (130) 0.015, 0.815, 0.862. 3,132 calls,
+  $0.257 from token counts (about $0.27 with the two 10-question dry runs and a judge check). Memory made 3 LoCoMo
+  answers wrong; LoCoMo category 2 stays at 0.19-0.20 even when the evidence is retrieved. Raw output in `results/`.
+  Calls and dollars are capped, and the script refuses to start with `ANTHROPIC_BASE_URL` set.
+
+### Known limits
+- One run, a sample, the same model as judge, no human grading; refusal questions left out. Not comparable with
+  published scores.
+
 ## 0.2.0 - 2026-11-29
 
 ### Added

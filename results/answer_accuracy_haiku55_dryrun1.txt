@@ -1,0 +1,40 @@
+4 LoCoMo + 6 LongMemEval questions, arms ['none', 'memory', 'rerank']: 60 model calls planned.
+answering model: claude-haiku-5-5, judge: claude-haiku-5-5, effort: low, k=10, embedder: fastembed, reranker: minilm, seed 0
+
+## locomo
+
+| Category | n | none acc | memory acc | rerank acc | memory evidence recall@k | rerank evidence recall@k | memory hurt / helped |
+|---|---|---|---|---|---|---|---|
+| 1 | 1 | 0.000 | 0.000 | 0.000 | 0.500 | 0.500 | 0 / 0 |
+| 2 | 1 | 0.000 | 0.000 | 1.000 | 1.000 | 1.000 | 0 / 0 |
+| 3 | 1 | 0.000 | 1.000 | 1.000 | 0.000 | 1.000 | 0 / 1 |
+| 4 | 1 | 0.000 | 1.000 | 1.000 | 1.000 | 1.000 | 0 / 1 |
+| **all** | 4 | 0.000 | 0.500 | 0.750 | 0.625 | 0.875 | 0 / 2 |
+
+none: 0/4 judged correct (95% Wilson interval 0.000-0.490), mean token F1 0.097
+memory: 2/4 judged correct (95% Wilson interval 0.150-0.850), mean token F1 0.530
+rerank: 3/4 judged correct (95% Wilson interval 0.301-0.954), mean token F1 0.451
+
+## longmemeval
+
+| Category | n | none acc | memory acc | rerank acc | memory evidence recall@k | rerank evidence recall@k | memory hurt / helped |
+|---|---|---|---|---|---|---|---|
+| knowledge-update | 1 | 0.000 | 1.000 | 1.000 | 1.000 | 1.000 | 0 / 1 |
+| multi-session | 1 | 0.000 | 0.000 | 0.000 | 0.500 | 0.500 | 0 / 0 |
+| single-session-assistant | 1 | 0.000 | 0.000 | 0.000 | 1.000 | 1.000 | 0 / 0 |
+| single-session-preference | 1 | 0.000 | 1.000 | 0.000 | 0.667 | 0.667 | 0 / 1 |
+| single-session-user | 1 | 0.000 | 1.000 | 1.000 | 1.000 | 1.000 | 0 / 1 |
+| temporal-reasoning | 1 | 0.000 | 0.000 | 1.000 | 0.500 | 1.000 | 0 / 0 |
+| **all** | 6 | 0.000 | 0.500 | 0.500 | 0.778 | 0.861 | 0 / 3 |
+
+none: 0/6 judged correct (95% Wilson interval 0.000-0.390), mean token F1 0.062
+memory: 3/6 judged correct (95% Wilson interval 0.188-0.812), mean token F1 0.461
+rerank: 3/6 judged correct (95% Wilson interval 0.188-0.812), mean token F1 0.394
+
+judge replies that were neither yes nor no (counted wrong): 0; failed calls (counted wrong): 0
+'memory hurt / helped' compares the memory arm with the no-memory arm: hurt = right without memory, wrong with it; helped = the reverse.
+
+model calls: 60 (cap 60); tokens: 27868 input, 3163 output (answers 21999 in / 2506 out, judge 5869 in / 657 out)
+cost at list price ($0.1/M in, $0.5/M out): $0.0044
+retrieval 421 s, total 441 s
+raw output: results\answer_accuracy_haiku55_dryrun_raw.jsonl
