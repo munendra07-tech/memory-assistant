@@ -1,0 +1,41 @@
+# Changelog
+
+All notable changes. Numbers are measured and tied to raw files in [`results/`](results) or to a command in the
+[README](README.md); where something was run once or by hand, it says so.
+
+## 0.2.0 - 2026-11-29
+
+### Added
+- **MCP server** (`remember`, `recall`, `forget`) over stdio, and an opt-in HTTP mode that refuses to start without
+  `MCP_API_KEY`, checks the bearer token in constant time, and can pin every call to one user with `MCP_USER_ID`.
+- **Claude Desktop connection:** `scripts/connect_claude_desktop.py` checks the server the way Desktop will start it,
+  then merges a `memory-assistant` entry into the config (with a backup, refusing invalid JSON, finding the right file
+  on a Microsoft Store install). Confirmed by one manual run on Windows: a fact stored in one chat was recalled in a new chat.
+- **Storage modes:** in-memory, an on-disk folder (`QDRANT_PATH`, single process) and a Qdrant server (`QDRANT_URL`).
+- **LLM fact extractor** and a **chat reply path** measured with the real Claude API (`claude-haiku-5-5`): 27/27 and 23/24
+  for extraction; 26/27 and 23/24 for the end-to-end reply with 0 answers leaking another user's data. Calls are capped and
+  counted, and cost is computed from token counts (about $0.005 in all).
+- **Public benchmark:** LoCoMo retrieval (1,536 questions, 10 users): evidence recall@5 0.486 with bge-small against 0.233
+  for the offline baseline, 0 cross-user results.
+- **Opt-in reranker** (`RERANKER=minilm`): recall@5 0.655 on LoCoMo, slightly worse on this repo's own short-fact sets
+  (25/27 and 22/24 against 26/27 and 23/24) and about 7 times slower, so it is off by default.
+- **A harder second eval set** (24 cases, written and committed before they were run) and `docs/DESIGN.md`.
+- **CI:** a real Qdrant server job, a Docker build job and a full Docker Compose job, plus gates on both offline eval sets.
+- Offline demo `examples/demo.py` (its output is guarded by a test), MIT licence, `SECURITY.md`, `CONTRIBUTING.md`.
+
+### Fixed
+- Importing the web module built the app and opened the store, so the MCP server opened an on-disk folder twice in one
+  process; the app is now created on first lookup.
+- The eval's "calls planned" line counted the wrong case file when `--cases` was used.
+- On a Microsoft Store install of Claude Desktop the connect script now uses the config file Desktop actually reads.
+
+### Known limits
+- The two eval sets are small and synthetic (51 cases); LoCoMo here measures retrieval only and is not comparable with
+  published answer-accuracy scores.
+- Not deployed; no TLS, per-user keys or MCP rate limit (see [DEPLOY.md](DEPLOY.md)).
+- The Claude Desktop confirmation is one manual run on one machine.
+
+## 0.1.0
+
+First version: per-user memory on Qdrant behind a FastAPI service (fact replacement, rate limit, API key), an offline
+evaluation suite, and a Docker setup.
