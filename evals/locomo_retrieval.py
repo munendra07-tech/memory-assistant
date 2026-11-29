@@ -31,6 +31,7 @@ import re
 import statistics
 import sys
 import time
+import uuid
 from collections import defaultdict
 from pathlib import Path
 
@@ -155,14 +156,29 @@ def main(argv=None) -> int:
     parser.add_argument("--embedder", choices=["hash", "fastembed"], default="hash")
     parser.add_argument("--reranker", choices=["none", "minilm"], default="none",
                         help="re-order the top 50 by embedding with a cross-encoder before taking the top k")
+    parser.add_argument("--qdrant-url", default=None,
+                        help="run against a Qdrant server instead of in-process Qdrant. Uses a new, uniquely named "
+                             "collection and deletes it afterwards, so existing memories are never touched")
     args = parser.parse_args(argv)
     if not args.data.exists():
         print(f"{args.data} not found; see the download command at the top of this file.")
         return 1
     samples = json.loads(args.data.read_text(encoding="utf-8"))
-    store = MemoryStore(embedder_from_name(args.embedder), reranker=reranker_from_name(args.reranker))
-    result = evaluate(samples, store)
+    client, collection = None, "memories"
+    if args.qdrant_url:
+        from qdrant_client import QdrantClient
+
+        client, collection = QdrantClient(url=args.qdrant_url), f"locomo_bench_{uuid.uuid4().hex[:8]}"
+    store = MemoryStore(embedder_from_name(args.embedder), client=client, collection=collection,
+                        reranker=reranker_from_name(args.reranker))
+    try:
+        result = evaluate(samples, store)
+    finally:
+        if client is not None:
+            client.delete_collection(collection)
     label = args.embedder if args.reranker == "none" else f"{args.embedder}, reranker={args.reranker}"
+    if args.qdrant_url:
+        label += ", Qdrant server"
     print(format_report(result, label))
     return 0
 
