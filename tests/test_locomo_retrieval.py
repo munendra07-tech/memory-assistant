@@ -75,3 +75,31 @@ def test_report_and_missing_file(tmp_path, capsys):
     assert "| 1 (multi-hop) | 1 |" in report and "cross-user leaks: 0" in report
     assert lr.main(["--data", str(tmp_path / "missing.json")]) == 1
     assert "not found" in capsys.readouterr().out
+
+
+def test_qdrant_url_uses_a_throwaway_collection_and_deletes_it(tmp_path, monkeypatch, capsys):
+    import json
+
+    import qdrant_client
+
+    made = []
+
+    class RecordingClient(qdrant_client.QdrantClient):
+        def __init__(self, url):  # stands in for a server: same API, in-process storage
+            super().__init__(":memory:")
+            made.append(self)
+            self.deleted = []
+
+        def delete_collection(self, name, **kw):
+            self.deleted.append(name)
+            return super().delete_collection(name, **kw)
+
+    monkeypatch.setattr(qdrant_client, "QdrantClient", RecordingClient)
+    data = tmp_path / "locomo.json"
+    data.write_text(json.dumps([_sample("conv-a", [_turn("D1:1", "Ann", "I adopted a cat.")],
+                                        [{"question": "Did Ann adopt a cat?", "evidence": ["D1:1"], "category": 4}])]))
+    assert lr.main(["--data", str(data), "--qdrant-url", "http://example.invalid:6333"]) == 0
+    client = made[0]
+    assert len(client.deleted) == 1 and client.deleted[0].startswith("locomo_bench_")
+    assert client.deleted[0] != "memories" and not client.collection_exists(client.deleted[0])
+    assert "Qdrant server" in capsys.readouterr().out

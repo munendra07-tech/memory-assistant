@@ -16,10 +16,10 @@ well it all works. Use it as a REST service or plug it into Claude Desktop and o
 | A changed fact replaces the old one | Update cases written first; 4 of 6 failed before the feature existed, all pass now |
 | A harder second eval set, written before it was run | 24 cases: **12/24 hash baseline vs 23/24 real model**; isolation 6/6 on both; the one miss is shown ([details](#a-harder-second-set-24-cases)) |
 | A real language model as the fact extractor, measured with token counts | `claude-haiku-5-5`: **27/27** and **23/24**, 81 model calls in all, 21,187 input + 3,900 output tokens, about **$0.004** at list price; the one miss is shown ([details](#with-a-real-language-model-as-the-extractor)) |
-| On a public benchmark (LoCoMo, ACL 2024), the right turn comes back | Evidence recall@5 over 1,536 questions: **0.233 hash baseline vs 0.486 bge-small-en-v1.5** (recall@10 0.310 vs 0.580); an opt-in cross-encoder reranker lifts it to **0.655**, at 611 ms p50 per search; **0 cross-user leaks** with 10 users; retrieval only, not an answer-accuracy score ([details](#public-benchmark-locomo-retrieval)) |
+| On a public benchmark (LoCoMo, ACL 2024), the right turn comes back | Evidence recall@5 over 1,536 questions: **0.233 hash baseline vs 0.486 bge-small-en-v1.5** (recall@10 0.310 vs 0.580); search p50 **9.9 ms** on a Qdrant server; an opt-in cross-encoder reranker lifts recall@5 to **0.655**, at 611 ms p50 per search; **0 cross-user leaks** with 10 users; retrieval only, not an answer-accuracy score ([details](#public-benchmark-locomo-retrieval)) |
 | It works against a real Qdrant server, in a container | Image builds, runs as non-root, memory survives an app restart (2026-11-27, [DEPLOY.md](DEPLOY.md)) |
 | Guarded when exposed | `X-API-Key` on the REST API (the compose file refuses to start without it), bearer key on MCP-over-HTTP (the server refuses to start without it), rate limiting on `/chat` |
-| 202 tests, checked on every push | 200 pass locally; the other 2 need a real Qdrant server and run in CI. CI runs them on Python 3.10 and 3.12, runs the store and MCP server against a real Qdrant server (`qdrant/qdrant:v1.20.0`), builds the Docker image and checks it, runs the real compose stack end to end (a fact survives an app restart), and fails if the eval score drops |
+| 203 tests, checked on every push | 201 pass locally; the other 2 need a real Qdrant server and run in CI. CI runs them on Python 3.10 and 3.12, runs the store and MCP server against a real Qdrant server (`qdrant/qdrant:v1.20.0`), builds the Docker image and checks it, runs the real compose stack end to end (a fact survives an app restart), and fails if the eval score drops |
 
 What is **not** verified yet is just as visible: the real Claude API has been called only by the eval's
 fact extractor (the chat reply path has not been run against it), no confirmed tool call from a Claude Desktop chat (the server starts and lists its tools there),
@@ -325,16 +325,18 @@ Measured on 2026-11-29 (Intel i5-11320H, Python 3.12, in-process Qdrant). Raw ou
 - Category 5 (adversarial, no answer in the conversation) is left out because it has nothing to retrieve.
   The authors' evaluation code names category 1 (multi-hop) and 5 (adversarial) but not 2-4 individually, so
   those are shown by number. 3 evidence labels in the dataset could not be parsed, which removed 4 questions.
-- Search latency per question was p50 74 ms / p95 94 ms (hash) and p50 90 ms / p95 114 ms (bge-small,
-  including embedding the question). In-process Qdrant compares against every stored turn; a Qdrant server
-  with its index would be the setup to measure for production latency.
+- Search latency per question, bge-small, including embedding the question: **p50 9.9 ms / p95 23.6 ms on a
+  Qdrant server** (`qdrant/qdrant:v1.20.0` in Docker on the same laptop, `--qdrant-url`), against p50 90 ms /
+  p95 114 ms with in-process Qdrant, which compares the question with every stored turn. Recall was identical
+  to three decimals in both setups ([raw](results/locomo_retrieval_fastembed_qdrant_server.txt)). The hash
+  baseline in-process took p50 74 ms / p95 94 ms. The server run used its own throwaway collection and deleted it.
 - The dataset (CC BY-NC 4.0) is not in this repo; the download command is at the top of the script.
 
 #### Second-stage reranking (opt-in, `RERANKER=minilm`)
 
 `app/rerank.py` can re-order the top 50 embedding results with a cross-encoder
 (`Xenova/ms-marco-MiniLM-L-6-v2`, about 80 MB), which reads the question and each memory together.
-Measured on 2026-11-29, same machine ([raw output](results/locomo_retrieval_fastembed_minilm.txt)):
+Measured on 2026-11-29, same machine, in-process Qdrant, so compare its latency with the 90 ms in-process figure, not the server one ([raw output](results/locomo_retrieval_fastembed_minilm.txt)):
 
 | LoCoMo, bge-small | recall@1 | recall@5 | recall@10 | multi-hop recall@5 | search p50 / p95 |
 |---|---|---|---|---|---|
