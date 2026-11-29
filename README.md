@@ -7,26 +7,28 @@ keeps their memories separate from everyone else's, updates facts when they chan
 well it all works. Use it as a REST service or plug it into Claude Desktop and other agents over
 [MCP](https://modelcontextprotocol.io). Built on [Qdrant](https://qdrant.tech/).
 
-**What makes it different is that every claim is measured and every gap is written down.**
+## At a glance
 
-| Claim | Evidence |
-|---|---|
-| Real embeddings beat the offline baseline where it matters | Ranking cases (right fact among 6, must be top-1): **1/6 hash baseline vs 6/6 bge-small-en-v1.5**; 17/27 vs 26/27 overall. [Table below.](#evaluation) |
-| One user can never read or delete another's memories | Enforced on every Qdrant call, tested through the REST API, the MCP tools and over HTTP |
-| A changed fact replaces the old one | Update cases written first; 4 of 6 failed before the feature existed, all pass now |
-| A harder second eval set, written before it was run | 24 cases: **12/24 hash baseline vs 23/24 real model**; isolation 6/6 on both; the one miss is shown ([details](#a-harder-second-set-24-cases)) |
-| A real language model as the fact extractor, measured with token counts | `claude-haiku-5-5`: **27/27** and **23/24**, 81 model calls in all, 21,187 input + 3,900 output tokens, about **$0.004** at list price; the one miss is shown ([details](#with-a-real-language-model-as-the-extractor)) |
-| The reply the user reads is right, end to end through `POST /chat` | `claude-haiku-5-5` writing the reply: **26/27** and **23/24** on strict string match, **0 answers leaking another user's data**, 51 model calls, 5,113 input + 1,040 output tokens, about **$0.001**; both misses reviewed by hand and shown ([details](#end-to-end-the-reply-the-user-reads)) |
-| On a public benchmark (LoCoMo, ACL 2024), the right turn comes back | Evidence recall@5 over 1,536 questions: **0.233 hash baseline vs 0.486 bge-small-en-v1.5** (recall@10 0.310 vs 0.580); search p50 **9.9 ms** on a Qdrant server; an opt-in cross-encoder reranker lifts recall@5 to **0.655**, at 611 ms p50 per search; **0 cross-user leaks** with 10 users; retrieval only, not an answer-accuracy score ([details](#public-benchmark-locomo-retrieval)) |
-| It works against a real Qdrant server, in a container | Image builds, runs as non-root, memory survives an app restart (2026-11-27, [DEPLOY.md](DEPLOY.md)) |
-| Guarded when exposed | `X-API-Key` on the REST API (the compose file refuses to start without it), bearer key on MCP-over-HTTP (the server refuses to start without it), rate limiting on `/chat` |
-| 208 tests, checked on every push | 206 pass locally; the other 2 need a real Qdrant server and run in CI. CI runs them on Python 3.10 and 3.12, runs the store and MCP server against a real Qdrant server (`qdrant/qdrant:v1.20.0`), builds the Docker image and checks it, runs the real compose stack end to end (a fact survives an app restart), and fails if the eval score drops |
+**What it does:** stores short facts about each user, finds the relevant ones later, replaces a fact when it
+changes, and never shows one user another's memories. Same code behind a REST API and an MCP server, so Claude
+Desktop can use it.
 
-What is **not** verified yet is just as visible: the real Claude API has been called only by the eval's
-fact extractor and the chat reply path (no other model has), no confirmed tool call from a Claude Desktop chat (the server starts and lists its tools there),
-no deployment. See [DEPLOY.md](DEPLOY.md) for the full verified / not-verified table.
+**Headline results** (every number links to a raw file or a command in [the evidence below](#every-claim-and-its-evidence)):
 
-Why it is built this way, with the trade-offs and what is not done: [docs/DESIGN.md](docs/DESIGN.md).
+- **Finds the right memory:** on LoCoMo, a public benchmark (retrieval only), evidence recall@5 is **0.486** with a
+  real embedding model against 0.233 for the offline baseline, and **0.655** with the opt-in reranker.
+- **Keeps users apart:** **0** results from another user in 1,536 LoCoMo queries across 10 users, and isolation is
+  tested through the REST API, the MCP tools, MCP over HTTP and a real Qdrant server.
+- **Handles changed facts:** a new value for the same key replaces the old one; the update cases pass 6/6 (4 of 6 failed
+  before the feature existed).
+- **Works in a real assistant:** in Claude Desktop, a fact stored in one chat was recalled in a brand-new chat
+  (one manual run, Windows).
+- **Checked on every push:** 208 tests, Python 3.10 and 3.12, a real Qdrant server, the Docker image and the full
+  compose stack.
+
+**Honest limits:** the two eval sets are small and synthetic (51 cases), LoCoMo here is retrieval only and not
+comparable with published answer-accuracy scores, and nothing is deployed. Reasons and trade-offs:
+[docs/DESIGN.md](docs/DESIGN.md).
 
 ## Try it in 30 seconds
 
@@ -48,6 +50,30 @@ pip install -e ".[dev]" && python examples/demo.py     # offline: no key, no ser
 ```
 
 (That is real output, and a test fails if it ever changes. `--embedder fastembed` runs the same tour with a real model.)
+
+## Every claim, and its evidence
+
+**What makes it different is that every claim is measured and every gap is written down.**
+
+| Claim | Evidence |
+|---|---|
+| Real embeddings beat the offline baseline where it matters | Ranking cases (right fact among 6, must be top-1): **1/6 hash baseline vs 6/6 bge-small-en-v1.5**; 17/27 vs 26/27 overall. [Table below.](#evaluation) |
+| One user can never read or delete another's memories | Enforced on every Qdrant call, tested through the REST API, the MCP tools and over HTTP |
+| A changed fact replaces the old one | Update cases written first; 4 of 6 failed before the feature existed, all pass now |
+| A harder second eval set, written before it was run | 24 cases: **12/24 hash baseline vs 23/24 real model**; isolation 6/6 on both; the one miss is shown ([details](#a-harder-second-set-24-cases)) |
+| A real language model as the fact extractor, measured with token counts | `claude-haiku-5-5`: **27/27** and **23/24**, 81 model calls in all, 21,187 input + 3,900 output tokens, about **$0.004** at list price; the one miss is shown ([details](#with-a-real-language-model-as-the-extractor)) |
+| The reply the user reads is right, end to end through `POST /chat` | `claude-haiku-5-5` writing the reply: **26/27** and **23/24** on strict string match, **0 answers leaking another user's data**, 51 model calls, 5,113 input + 1,040 output tokens, about **$0.001**; both misses reviewed by hand and shown ([details](#end-to-end-the-reply-the-user-reads)) |
+| On a public benchmark (LoCoMo, ACL 2024), the right turn comes back | Evidence recall@5 over 1,536 questions: **0.233 hash baseline vs 0.486 bge-small-en-v1.5** (recall@10 0.310 vs 0.580); search p50 **9.9 ms** on a Qdrant server; an opt-in cross-encoder reranker lifts recall@5 to **0.655**, at 611 ms p50 per search; **0 cross-user leaks** with 10 users; retrieval only, not an answer-accuracy score ([details](#public-benchmark-locomo-retrieval)) |
+| It works against a real Qdrant server, in a container | Image builds, runs as non-root, memory survives an app restart (2026-11-27, [DEPLOY.md](DEPLOY.md)) |
+| Guarded when exposed | `X-API-Key` on the REST API (the compose file refuses to start without it), bearer key on MCP-over-HTTP (the server refuses to start without it), rate limiting on `/chat` |
+| 208 tests, checked on every push | 206 pass locally; the other 2 need a real Qdrant server and run in CI. CI runs them on Python 3.10 and 3.12, runs the store and MCP server against a real Qdrant server (`qdrant/qdrant:v1.20.0`), builds the Docker image and checks it, runs the real compose stack end to end (a fact survives an app restart), and fails if the eval score drops |
+
+What is **not** verified yet is just as visible: the real Claude API has been called only by the eval's fact
+extractor and the chat reply path; the Claude Desktop connection is confirmed by one manual run on one machine
+(a fact stored in one chat was recalled in a new chat); and there is no public deployment. See
+[DEPLOY.md](DEPLOY.md) for the full verified / not-verified table.
+
+Why it is built this way, with the trade-offs and what is not done: [docs/DESIGN.md](docs/DESIGN.md).
 
 ## How it works
 
