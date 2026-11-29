@@ -12,9 +12,13 @@ All notable changes. Numbers are measured and tied to raw files in [`results/`](
   $0.257 from token counts (about $0.27 with the two 10-question dry runs and a judge check). Memory made 3 LoCoMo
   answers wrong; LoCoMo category 2 stays at 0.19-0.20 even when the evidence is retrieved. Raw output in `results/`.
   Calls and dollars are capped, and the script refuses to start with `ANTHROPIC_BASE_URL` set.
+- **A second run of the same answer-accuracy setup** (same questions and retrieved memories): LoCoMo 0.033, 0.355,
+  0.457; LongMemEval-S 0.008, 0.777, 0.831. 5-6% of memory and rerank verdicts differ between the runs, so overall accuracy
+  moved by up to 3.8 points; the reranker's tie with memory on preference questions became a loss (0.480 against
+  0.520). $0.257; about $0.53 for the whole section.
 
 ### Known limits
-- One run, a sample, the same model as judge, no human grading; refusal questions left out. Not comparable with
+- Two runs, a sample, the same model as judge, no human grading; refusal questions left out. Not comparable with
   published scores.
 
 ## 0.2.0 - 2026-11-29
