@@ -19,7 +19,7 @@ well it all works. Use it as a REST service or plug it into Claude Desktop and o
 | On a public benchmark (LoCoMo, ACL 2024), the right turn comes back | Evidence recall@5 over 1,536 questions: **0.233 hash baseline vs 0.486 bge-small-en-v1.5** (recall@10 0.310 vs 0.580); search p50 **9.9 ms** on a Qdrant server; an opt-in cross-encoder reranker lifts recall@5 to **0.655**, at 611 ms p50 per search; **0 cross-user leaks** with 10 users; retrieval only, not an answer-accuracy score ([details](#public-benchmark-locomo-retrieval)) |
 | It works against a real Qdrant server, in a container | Image builds, runs as non-root, memory survives an app restart (2026-11-27, [DEPLOY.md](DEPLOY.md)) |
 | Guarded when exposed | `X-API-Key` on the REST API (the compose file refuses to start without it), bearer key on MCP-over-HTTP (the server refuses to start without it), rate limiting on `/chat` |
-| 203 tests, checked on every push | 201 pass locally; the other 2 need a real Qdrant server and run in CI. CI runs them on Python 3.10 and 3.12, runs the store and MCP server against a real Qdrant server (`qdrant/qdrant:v1.20.0`), builds the Docker image and checks it, runs the real compose stack end to end (a fact survives an app restart), and fails if the eval score drops |
+| 208 tests, checked on every push | 206 pass locally; the other 2 need a real Qdrant server and run in CI. CI runs them on Python 3.10 and 3.12, runs the store and MCP server against a real Qdrant server (`qdrant/qdrant:v1.20.0`), builds the Docker image and checks it, runs the real compose stack end to end (a fact survives an app restart), and fails if the eval score drops |
 
 What is **not** verified yet is just as visible: the real Claude API has been called only by the eval's
 fact extractor (the chat reply path has not been run against it), no confirmed tool call from a Claude Desktop chat (the server starts and lists its tools there),
@@ -109,6 +109,9 @@ export REPLY_LLM_MODEL=<better model id>      # the reply the user reads
 
 # measure it: one model call per conversation turn, hard-capped (uses EXTRACTOR_LLM_MODEL if set)
 python evals/run_evals.py --extractor llm --embedder fastembed --max-llm-calls 60
+
+# end to end: store each case's facts, ask its question through the real POST /chat, check the reply
+python evals/answer_eval.py --embedder fastembed --max-llm-calls 30    # one call per case
 
 # serve with it
 EXTRACTOR=llm uvicorn app.main:app
