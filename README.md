@@ -177,9 +177,16 @@ The entry it writes is just:
 (There is no `cwd`: it is not a documented field, so the package is pip-installed instead.) On-disk mode lets
 one process use the folder at a time. For a shared or multi-client setup use `QDRANT_URL` with a Qdrant server.
 The script and the config it writes are tested end to end here (including launching the server from the written
-config in a separate process and recalling a stored fact). On a real Claude Desktop (Windows, Store build,
-2026-11-29) the server started and answered `initialize` and `tools/list`; **a `remember` / `recall` call from a
-Desktop chat has not been confirmed yet.**
+config in a separate process and recalling a stored fact). On a real Claude Desktop (Windows, Microsoft Store
+build, 2026-11-29, Qdrant server, hash embedder) the server started and answered `initialize` and `tools/list`,
+and **a fact stored with `remember` in one chat was recalled in a brand-new chat**. That is one manual run on one
+machine, reported by the owner; it is not an automated test.
+
+If the tools do not appear after the script succeeds, Desktop was probably not restarted: closing the window, or
+the taskbar's "Close window", leaves the app running with the old config (on 2026-11-29 every Claude process had
+started seven minutes *before* the config was written). End Claude completely (`Stop-Process -Name claude -Force`
+in PowerShell, after making sure no session is mid-task), start it again, and check that the process start times
+are later than the config backup's time stamp.
 
 For a server other machines can reach, there is an opt-in HTTP mode with a required bearer key:
 
@@ -399,5 +406,5 @@ It is **off by default** because it is a trade-off, not a free upgrade:
 - [x] Measure retrieval on a public benchmark (LoCoMo, 2026-11-29; see Evaluation).
 - [x] Run the chat reply path against the real Claude API, end to end (2026-11-29: 26/27 and 23/24, 0 leaks).
 - [x] Opt-in reranker, measured both ways: +0.169 recall@5 on LoCoMo, -1 case on each own eval set.
-- [ ] Confirm the MCP server inside Claude Desktop (steps written; needs a real desktop run).
+- [x] Confirm the MCP server inside Claude Desktop (2026-11-29, Windows Store build, Qdrant server: a fact stored in one chat was recalled in a new chat; one manual run).
 - [ ] Deploy and add the live URL here.

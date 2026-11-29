@@ -88,8 +88,9 @@ baselines (17/27 and 12/24) so a regression cannot slip in quietly.
   LoCoMo scores, which are mostly answer accuracy.
 - Multi-hop questions are the weakest (recall@5 of 0.280 with bge-small; 0.416 with the reranker).
 - Nothing is deployed. There is no TLS, no per-user keys and no MCP rate limit (see [DEPLOY.md](../DEPLOY.md)).
-- A `remember` / `recall` call from a real Claude Desktop chat is not confirmed yet; the server starting and
-  answering `initialize` and `tools/list` there is.
+- The Claude Desktop connection is confirmed by one manual run (Windows, Microsoft Store build, 2026-11-29): a
+  fact stored in one chat was recalled in a new chat. It is not an automated test and has not been repeated on
+  other machines or Desktop versions.
 
 ## What I would do next
 
