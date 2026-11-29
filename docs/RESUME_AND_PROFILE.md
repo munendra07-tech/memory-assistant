@@ -44,7 +44,8 @@ claim linked to a raw result file, including the cases where the reranker is wor
 
 ## Do not claim
 
-- That the fastembed PR is merged, or anything about Mem0 (no PR is open there).
+- That the fastembed PR or the Mem0 pull request (#7923) is merged, or that any Mem0 issue was accepted: all are
+  open and waiting on maintainers.
 - Answer accuracy as a score comparable with published ones: it was measured on samples (392 LoCoMo and 130 LongMemEval
   questions), twice, with the answering model also acting as the judge and no human grading.
 - That scores are comparable with published leaderboards (different metric and split).
