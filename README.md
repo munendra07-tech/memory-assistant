@@ -16,13 +16,14 @@ well it all works. Use it as a REST service or plug it into Claude Desktop and o
 | A changed fact replaces the old one | Update cases written first; 4 of 6 failed before the feature existed, all pass now |
 | A harder second eval set, written before it was run | 24 cases: **12/24 hash baseline vs 23/24 real model**; isolation 6/6 on both; the one miss is shown ([details](#a-harder-second-set-24-cases)) |
 | A real language model as the fact extractor, measured with token counts | `claude-haiku-5-5`: **27/27** and **23/24**, 81 model calls in all, 21,187 input + 3,900 output tokens, about **$0.004** at list price; the one miss is shown ([details](#with-a-real-language-model-as-the-extractor)) |
+| The reply the user reads is right, end to end through `POST /chat` | `claude-haiku-5-5` writing the reply: **26/27** and **23/24** on strict string match, **0 answers leaking another user's data**, 51 model calls, 5,113 input + 1,040 output tokens, about **$0.001**; both misses reviewed by hand and shown ([details](#end-to-end-the-reply-the-user-reads)) |
 | On a public benchmark (LoCoMo, ACL 2024), the right turn comes back | Evidence recall@5 over 1,536 questions: **0.233 hash baseline vs 0.486 bge-small-en-v1.5** (recall@10 0.310 vs 0.580); search p50 **9.9 ms** on a Qdrant server; an opt-in cross-encoder reranker lifts recall@5 to **0.655**, at 611 ms p50 per search; **0 cross-user leaks** with 10 users; retrieval only, not an answer-accuracy score ([details](#public-benchmark-locomo-retrieval)) |
 | It works against a real Qdrant server, in a container | Image builds, runs as non-root, memory survives an app restart (2026-11-27, [DEPLOY.md](DEPLOY.md)) |
 | Guarded when exposed | `X-API-Key` on the REST API (the compose file refuses to start without it), bearer key on MCP-over-HTTP (the server refuses to start without it), rate limiting on `/chat` |
-| 203 tests, checked on every push | 201 pass locally; the other 2 need a real Qdrant server and run in CI. CI runs them on Python 3.10 and 3.12, runs the store and MCP server against a real Qdrant server (`qdrant/qdrant:v1.20.0`), builds the Docker image and checks it, runs the real compose stack end to end (a fact survives an app restart), and fails if the eval score drops |
+| 208 tests, checked on every push | 206 pass locally; the other 2 need a real Qdrant server and run in CI. CI runs them on Python 3.10 and 3.12, runs the store and MCP server against a real Qdrant server (`qdrant/qdrant:v1.20.0`), builds the Docker image and checks it, runs the real compose stack end to end (a fact survives an app restart), and fails if the eval score drops |
 
 What is **not** verified yet is just as visible: the real Claude API has been called only by the eval's
-fact extractor (the chat reply path has not been run against it), no confirmed tool call from a Claude Desktop chat (the server starts and lists its tools there),
+fact extractor and the chat reply path (no other model has), no confirmed tool call from a Claude Desktop chat (the server starts and lists its tools there),
 no deployment. See [DEPLOY.md](DEPLOY.md) for the full verified / not-verified table.
 
 ## Try it in 30 seconds
@@ -110,6 +111,9 @@ export REPLY_LLM_MODEL=<better model id>      # the reply the user reads
 # measure it: one model call per conversation turn, hard-capped (uses EXTRACTOR_LLM_MODEL if set)
 python evals/run_evals.py --extractor llm --embedder fastembed --max-llm-calls 60
 
+# end to end: store each case's facts, ask its question through the real POST /chat, check the reply
+python evals/answer_eval.py --embedder fastembed --max-llm-calls 30    # one call per case
+
 # serve with it
 EXTRACTOR=llm uvicorn app.main:app
 ```
@@ -118,7 +122,8 @@ The eval prints how many calls were planned and refuses to start if they exceed 
 afterwards it prints the calls and tokens actually used, so you can work out the real cost. Set a monthly
 spend limit in the Anthropic console before running anything. The client is tested offline (a fake client
 and real SDK response objects) and was run against the real API for the extractor eval on 2026-11-28
-([results](#with-a-real-language-model-as-the-extractor)); the reply path has not been.
+([results](#with-a-real-language-model-as-the-extractor)), and for the reply path on 2026-11-29
+([results](#end-to-end-the-reply-the-user-reads)).
 
 By default memory is held in Qdrant's in-memory mode and is lost on restart. Set `QDRANT_URL`
 to use a real server. To use a language model set `LLM_API_KEY` and `LLM_MODEL` (and
@@ -295,6 +300,31 @@ ranked-hard 9/10, isolation-hard 6/6, update-hard 6/6, mixed 2/2.
   file actually run. The hard cap (`--max-llm-calls`) is enforced separately on every call and was not
   affected.
 
+### End to end: the reply the user reads
+
+`evals/answer_eval.py` stores each case's facts with the rule-based extractor (no model call), then sends the
+question through the real `POST /chat` route, which recalls memories and asks the model for the reply. A
+reply passes if it contains every expected phrase and none of another user's text. Matching is strict
+(contractions are expanded, nothing else), and every failed reply is printed in full.
+
+Measured on 2026-11-29 with `claude-haiku-5-5` writing the reply (effort `low`), bge-small for recall. Raw
+output: [27 cases](results/answer_haiku55_cases.txt), [24 cases](results/answer_haiku55_cases_extra.txt).
+
+| Set | Offline ceiling (stand-in that repeats the recalled facts) | Haiku 5.5, strict match | Leaks | Model calls (cap) | Input tokens | Output tokens | Cost at list price |
+|---|---|---|---|---|---|---|---|
+| original, 27 cases | 26/27 | **26/27** | 0 | 27 (30) | 2,628 | 515 | $0.0005 |
+| harder, 24 cases | 24/24 | **23/24** | 0 | 24 (30) | 2,485 | 525 | $0.0005 |
+
+Both misses, read by hand:
+- `implicit-fact`: the rule-based extractor stored nothing for "Honestly, Pune has been home for five years now.", so the model was given
+  no facts and replied "I don't know. I don't have any remembered facts about you yet". That is the extractor's
+  known gap, and the reply did what the system prompt asks instead of guessing.
+- `rank2-avoid`: the reply was "Based on what I remember, the user avoids eggs." It is correct; it fails only
+  the strict phrase "not eat eggs". It is counted as a fail in the table anyway.
+
+The key was entered in the user's own terminal and never written to a file. Cost uses the same list price as the
+extractor run above; it is not read from an invoice.
+
 ### Public benchmark: LoCoMo retrieval
 
 [LoCoMo](https://github.com/snap-research/locomo) (Maharana et al., ACL 2024) has 10 long two-person
@@ -365,6 +395,7 @@ It is **off by default** because it is a trade-off, not a free upgrade:
 - [x] Build the image and run it against a real Qdrant server (2026-11-27, including `docker compose up` via `scripts/compose_smoke.sh`).
 - [x] MCP server (`remember`, `recall`, `forget`) with an opt-in HTTP mode, bearer auth and user pinning.
 - [x] Measure retrieval on a public benchmark (LoCoMo, 2026-11-29; see Evaluation).
+- [x] Run the chat reply path against the real Claude API, end to end (2026-11-29: 26/27 and 23/24, 0 leaks).
 - [x] Opt-in reranker, measured both ways: +0.169 recall@5 on LoCoMo, -1 case on each own eval set.
 - [ ] Confirm the MCP server inside Claude Desktop (steps written; needs a real desktop run).
 - [ ] Deploy and add the live URL here.

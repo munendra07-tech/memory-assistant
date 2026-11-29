@@ -1,0 +1,36 @@
+One model call per case: 24 calls planned.
+model: claude-haiku-5-5, embedder: fastembed, cases: cases_extra.jsonl
+
+rank2-transport         ranked-hard PASS
+rank2-profession        ranked-hard PASS
+rank2-animal            ranked-hard PASS
+rank2-exercise          ranked-hard PASS
+rank2-dish              ranked-hard PASS
+rank2-hometown          ranked-hard PASS
+rank2-callname          ranked-hard PASS
+rank2-avoid             ranked-hard FAIL
+rank2-sibling           ranked-hard PASS
+rank2-hand              ranked-hard PASS
+iso2-baker-banker       isolation-hardPASS
+iso2-four-users         isolation-hardPASS
+iso2-empty-vs-busy      isolation-hardPASS
+iso2-other-updates      isolation-hardPASS
+iso2-names              isolation-hardPASS
+iso2-overlap            isolation-hardPASS
+upd2-three-moves        update-hard PASS
+upd2-paraphrase-q       update-hard PASS
+upd2-job-keeps-name     update-hard PASS
+upd2-likes-accumulate   update-hard PASS
+upd2-repeat-once        update-hard PASS
+upd2-attribute-change   update-hard PASS
+mixed-negation          mixed       PASS
+mixed-two-facts         mixed       PASS
+
+overall 23/24, answers leaking another user's data: 0
+model calls: 24
+tokens used: 2485 input, 525 output
+
+Failed replies, in full, for review by hand:
+
+[rank2-avoid] missing=['not eat eggs'] leaked=[]
+Based on what I remember, the user avoids eggs.

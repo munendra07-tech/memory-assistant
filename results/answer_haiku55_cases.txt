@@ -1,0 +1,39 @@
+One model call per case: 27 calls planned.
+model: claude-haiku-5-5, embedder: fastembed, cases: cases.jsonl
+
+recall-city             direct      PASS
+recall-job              direct      PASS
+recall-food-like        direct      PASS
+recall-pet              direct      PASS
+recall-name             direct      PASS
+recall-among-many       direct      PASS
+recall-negative         direct      PASS
+isolation-two-users     isolation   PASS
+isolation-empty-user    isolation   PASS
+dedupe-repeat           direct      PASS
+paraphrase-reside       paraphrase  PASS
+paraphrase-occupation   paraphrase  PASS
+paraphrase-hobby        paraphrase  PASS
+paraphrase-diet         paraphrase  PASS
+implicit-fact           extraction  FAIL
+update-city             update      PASS
+update-name             update      PASS
+update-job              update      PASS
+update-keeps-other-factsupdate      PASS
+update-multivalued-not-replacedupdate      PASS
+update-other-user-untouchedupdate      PASS
+ranked-reside           ranked      PASS
+ranked-occupation       ranked      PASS
+ranked-hobby            ranked      PASS
+ranked-diet             ranked      PASS
+ranked-pet              ranked      PASS
+ranked-cuisine          ranked      PASS
+
+overall 26/27, answers leaking another user's data: 0
+model calls: 27
+tokens used: 2628 input, 515 output
+
+Failed replies, in full, for review by hand:
+
+[implicit-fact] missing=['pune'] leaked=[]
+I don't know. I don't have any remembered facts about you yet, so I can't tell which city you live in. If you tell me, I can use that going forward.
