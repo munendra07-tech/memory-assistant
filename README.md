@@ -17,13 +17,15 @@ Desktop can use it.
 
 - **Finds the right memory:** on LoCoMo, a public benchmark (retrieval only), evidence recall@5 is **0.486** with a
   real embedding model against 0.233 for the offline baseline, and **0.655** with the opt-in reranker.
+- **On a second public benchmark, LongMemEval-S (retrieval only, 419 scored questions):** the evidence session is among the
+  top 10 for all of its evidence for **93.8%** of questions with a real embedding model, against 66.6% for the offline baseline.
 - **Keeps users apart:** **0** results from another user in 1,536 LoCoMo queries across 10 users, and isolation is
   tested through the REST API, the MCP tools, MCP over HTTP and a real Qdrant server.
 - **Handles changed facts:** a new value for the same key replaces the old one; the update cases pass 6/6 (4 of 6 failed
   before the feature existed).
 - **Works in a real assistant:** in Claude Desktop, a fact stored in one chat was recalled in a brand-new chat
   (one manual run, Windows).
-- **Checked on every push:** 208 tests, Python 3.10 and 3.12, a real Qdrant server, the Docker image and the full
+- **Checked on every push:** 218 tests, Python 3.10 and 3.12, a real Qdrant server, the Docker image and the full
   compose stack.
 
 **Honest limits:** the two eval sets are small and synthetic (51 cases), LoCoMo here is retrieval only and not
@@ -64,9 +66,10 @@ pip install -e ".[dev]" && python examples/demo.py     # offline: no key, no ser
 | A real language model as the fact extractor, measured with token counts | `claude-haiku-5-5`: **27/27** and **23/24**, 81 model calls in all, 21,187 input + 3,900 output tokens, about **$0.004** at list price; the one miss is shown ([details](#with-a-real-language-model-as-the-extractor)) |
 | The reply the user reads is right, end to end through `POST /chat` | `claude-haiku-5-5` writing the reply: **26/27** and **23/24** on strict string match, **0 answers leaking another user's data**, 51 model calls, 5,113 input + 1,040 output tokens, about **$0.001**; both misses reviewed by hand and shown ([details](#end-to-end-the-reply-the-user-reads)) |
 | On a public benchmark (LoCoMo, ACL 2024), the right turn comes back | Evidence recall@5 over 1,536 questions: **0.233 hash baseline vs 0.486 bge-small-en-v1.5** (recall@10 0.310 vs 0.580); search p50 **9.9 ms** on a Qdrant server; an opt-in cross-encoder reranker lifts recall@5 to **0.655**, at 611 ms p50 per search; **0 cross-user leaks** with 10 users; retrieval only, not an answer-accuracy score ([details](#public-benchmark-locomo-retrieval)) |
+| On a second public benchmark (LongMemEval-S, ICLR 2025), the evidence comes back | 419 scored questions, the authors' own protocol and metrics (checked against their code, 0 mismatches in 30,000 comparisons): session-level recall_all@10 **0.938 vs 0.666** for the offline baseline, turn-level **0.780 vs 0.489**; the weakest are multi-turn questions (turn-level all@5 0.438 multi-session, 0.528 temporal); retrieval only, and the replace-a-fact feature is not exercised ([details](#public-benchmark-longmemeval-retrieval)) |
 | It works against a real Qdrant server, in a container | Image builds, runs as non-root, memory survives an app restart (2026-11-27, [DEPLOY.md](DEPLOY.md)) |
 | Guarded when exposed | `X-API-Key` on the REST API (the compose file refuses to start without it), bearer key on MCP-over-HTTP (the server refuses to start without it), rate limiting on `/chat` |
-| 208 tests, checked on every push | 206 pass locally; the other 2 need a real Qdrant server and run in CI. CI runs them on Python 3.10 and 3.12, runs the store and MCP server against a real Qdrant server (`qdrant/qdrant:v1.20.0`), builds the Docker image and checks it, runs the real compose stack end to end (a fact survives an app restart), and fails if the eval score drops |
+| 218 tests, checked on every push | 216 pass locally; the other 2 need a real Qdrant server and run in CI. CI runs them on Python 3.10 and 3.12, runs the store and MCP server against a real Qdrant server (`qdrant/qdrant:v1.20.0`), builds the Docker image and checks it, runs the real compose stack end to end (a fact survives an app restart), and fails if the eval score drops |
 
 What is **not** verified yet is just as visible: the real Claude API has been called only by the eval's fact
 extractor and the chat reply path; the Claude Desktop connection is confirmed by one manual run on one machine
@@ -420,6 +423,56 @@ It is **off by default** because it is a trade-off, not a free upgrade:
   extracted facts. Turn it on with `RERANKER=minilm` (needs the `[local]` extra); `python evals/run_evals.py
   --reranker minilm` and `python evals/locomo_retrieval.py --reranker minilm` measure it.
 
+
+### Public benchmark: LongMemEval retrieval
+
+[LongMemEval](https://github.com/xiaowu0162/LongMemEval) (Wu et al., ICLR 2025; MIT licence on its Hugging Face card) has 500
+questions across five memory abilities (information extraction, multi-session reasoning, temporal reasoning,
+knowledge updates, abstention). Each question comes with its own long chat history in which the evidence is buried; in
+LongMemEval-S that is about 48 sessions and 115k tokens. Evidence turns are flagged `has_answer`.
+
+`evals/longmemeval_retrieval.py` follows the authors' own retrieval protocol (their `run_retrieval.py` and
+`eval_utils.py`): only the user's turns are indexed, either one document per turn or one per session; a question is
+scored on `recall_any@k` (any evidence found), `recall_all@k` (all evidence found) and nDCG@k; turn-level results can
+also be scored per session (their `turn2session`); abstention questions and questions with no evidence in a user turn
+are not scored, which leaves **419 of 500**. The metric functions were checked against the authors' code on 30,000
+random comparisons with 0 mismatches. Each question gets its own private in-memory store, every document goes through
+the normal `add()` path with a unique key (so near-duplicate merging cannot change the ranking), and text is cut to the
+store's 2,000-character limit (that touches 0.68% of user turns and 1 of the 842 evidence turns).
+
+Measured on 2026-11-29 (Linux container, CPU only, in-process Qdrant; 2,503 s for the real-model run). Raw output:
+[hash](results/longmemeval_retrieval_hash.txt), [bge-small](results/longmemeval_retrieval_fastembed.txt). Each cell is
+**hash baseline -> bge-small-en-v1.5**; "any" means at least one evidence item is in the top k, "all" means every one is.
+
+| Question type | Questions | Session any@5 | Session all@10 | Turn all@10 | Turn all@50 |
+|---|---|---|---|---|---|
+| knowledge-update | 72 | 0.958 -> 0.986 | 0.806 -> 0.972 | 0.736 -> 0.972 | 0.889 -> 1.000 |
+| multi-session | 121 | 0.843 -> 0.983 | 0.587 -> 0.917 | 0.314 -> 0.653 | 0.636 -> 0.901 |
+| single-session-user | 64 | 0.734 -> 0.953 | 0.859 -> 0.984 | 0.844 -> 0.953 | 0.953 -> 0.984 |
+| single-session-preference | 30 | 0.467 -> 0.867 | 0.567 -> 0.900 | 0.267 -> 0.767 | 0.733 -> 0.967 |
+| temporal-reasoning | 127 | 0.748 -> 0.921 | 0.575 -> 0.921 | 0.386 -> 0.701 | 0.803 -> 0.961 |
+| single-session-assistant (only 5 scored) | 5 | 1.000 -> 1.000 | 1.000 -> 1.000 | 0.600 -> 1.000 | 0.800 -> 1.000 |
+| **all** | **419** | **0.792 -> 0.952** | **0.666 -> 0.938** | **0.489 -> 0.780** | **0.788 -> 0.955** |
+
+The full files also give recall at 5 and 10, nDCG, and the authors' turn-to-session conversion. How to read this:
+- **The real embedding model clearly beats the offline baseline,** most where several pieces of evidence are needed
+  (turn-level recall_all@10: 0.489 -> 0.780).
+- **The baseline is already decent at session level** (any@5 0.792): LongMemEval-S's filler sessions rarely share the
+  question's wording, so a word-overlap match finds the right session often. Do not read the baseline as a weak system.
+- **The hard cases are the ones that need several turns.** Turn-level `all@5` is 0.528 for temporal-reasoning and 0.438
+  for multi-session, rising to 0.961 and 0.901 at top 50: the evidence is there, but not near the top. That is where a
+  reranker, query decomposition or a larger k would go.
+- **Knowledge-update only shows the evidence can be found.** Turns are stored raw with unique keys, so this run does
+  **not** exercise the store's replace-a-changed-fact feature, and nothing here checks that a reader picks the latest value.
+- **Retrieval only.** No model reads the results or answers, so this is not comparable with published answer-accuracy
+  scores. For orientation only: the paper's Table 9 reports, for plain indexing, Recall@5 of 0.634 (BM25), 0.723
+  (Contriever) and 0.720 (Stella V5 1.5B) at session level and 0.472, 0.589 and 0.660 at round level. Those are not
+  comparable with the figures above: the caption does not name the split (the paper's main retrieval tables use the
+  10-times-larger M version), "Recall" is not defined as any-hit or all-hit, and the paper's "round" is not the code's
+  "turn". Higher numbers here do not mean a better system.
+- Two questions were checked by hand (the labelled evidence is the right turns and the ranks look sensible), and the
+  metric code matches the authors' on 30,000 random comparisons. One run per embedder.
+- Reproduce: the download command and `python evals/longmemeval_retrieval.py --embedder fastembed` are at the top of the script.
 
 ## Roadmap
 
