@@ -19,17 +19,20 @@ Desktop can use it.
   real embedding model against 0.233 for the offline baseline, and **0.655** with the opt-in reranker.
 - **On a second public benchmark, LongMemEval-S (retrieval only, 419 scored questions):** the evidence session is among the
   top 10 for all of its evidence for **93.8%** of questions with a real embedding model, against 66.6% for the offline baseline.
+- **Memory makes the model answer correctly:** with `claude-haiku-5-5` answering and judging, LoCoMo accuracy goes
+  from **2.0%** with no memory to **37.2%** with the top 10 memories (**44.9%** with the reranker), and LongMemEval-S
+  from **1.5%** to **81.5%** (**86.2%**), on 392 and 130 sampled questions, one run, about $0.27 in all.
 - **Keeps users apart:** **0** results from another user in 1,536 LoCoMo queries across 10 users, and isolation is
   tested through the REST API, the MCP tools, MCP over HTTP and a real Qdrant server.
 - **Handles changed facts:** a new value for the same key replaces the old one; the update cases pass 6/6 (4 of 6 failed
   before the feature existed).
 - **Works in a real assistant:** in Claude Desktop, a fact stored in one chat was recalled in a brand-new chat
   (one manual run, Windows).
-- **Checked on every push:** 218 tests, Python 3.10 and 3.12, a real Qdrant server, the Docker image and the full
+- **Checked on every push:** 231 tests, Python 3.10 and 3.12, a real Qdrant server, the Docker image and the full
   compose stack.
 
-**Honest limits:** the two eval sets are small and synthetic (51 cases), LoCoMo here is retrieval only and not
-comparable with published answer-accuracy scores, and nothing is deployed. Reasons and trade-offs:
+**Honest limits:** the two eval sets are small and synthetic (51 cases), the answer-accuracy run is one run on a
+sample with the same model as judge and is not comparable with published scores, and nothing is deployed. Reasons and trade-offs:
 [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Try it in 30 seconds
@@ -67,12 +70,14 @@ pip install -e ".[dev]" && python examples/demo.py     # offline: no key, no ser
 | The reply the user reads is right, end to end through `POST /chat` | `claude-haiku-5-5` writing the reply: **26/27** and **23/24** on strict string match, **0 answers leaking another user's data**, 51 model calls, 5,113 input + 1,040 output tokens, about **$0.001**; both misses reviewed by hand and shown ([details](#end-to-end-the-reply-the-user-reads)) |
 | On a public benchmark (LoCoMo, ACL 2024), the right turn comes back | Evidence recall@5 over 1,536 questions: **0.233 hash baseline vs 0.486 bge-small-en-v1.5** (recall@10 0.310 vs 0.580); search p50 **9.9 ms** on a Qdrant server; an opt-in cross-encoder reranker lifts recall@5 to **0.655**, at 611 ms p50 per search; **0 cross-user leaks** with 10 users; retrieval only, not an answer-accuracy score ([details](#public-benchmark-locomo-retrieval)) |
 | On a second public benchmark (LongMemEval-S, ICLR 2025), the evidence comes back | 419 scored questions, the authors' own protocol and metrics (checked against their code, 0 mismatches in 30,000 comparisons): session-level recall_all@10 **0.938 vs 0.666** for the offline baseline, turn-level **0.780 vs 0.489**; the weakest are multi-turn questions (turn-level all@5 0.438 multi-session, 0.528 temporal); retrieval only, and the replace-a-fact feature is not exercised ([details](#public-benchmark-longmemeval-retrieval)) |
+| With memory, the model answers correctly; without it, it cannot | `claude-haiku-5-5` answering, the same model judging, top 10 memories from bge-small: LoCoMo (392 questions) **0.020 none -> 0.372 memory -> 0.449 reranked**, LongMemEval-S (130) **0.015 -> 0.815 -> 0.862**; 3,132 calls, **$0.257** for the two full runs; memory made 3 LoCoMo answers wrong and 141 right; LoCoMo category 2 stays at 0.19-0.20 even when the evidence is retrieved; one run, a sample, no human grading ([details](#answer-accuracy-with-and-without-memory-locomo-and-longmemeval-s-claude-haiku-5-5)) |
 | It works against a real Qdrant server, in a container | Image builds, runs as non-root, memory survives an app restart (2026-11-27, [DEPLOY.md](DEPLOY.md)) |
 | Guarded when exposed | `X-API-Key` on the REST API (the compose file refuses to start without it), bearer key on MCP-over-HTTP (the server refuses to start without it), rate limiting on `/chat` |
-| 218 tests, checked on every push | 216 pass locally; the other 2 need a real Qdrant server and run in CI. CI runs them on Python 3.10 and 3.12, runs the store and MCP server against a real Qdrant server (`qdrant/qdrant:v1.20.0`), builds the Docker image and checks it, runs the real compose stack end to end (a fact survives an app restart), and fails if the eval score drops |
+| 231 tests, checked on every push | 229 pass locally; the other 2 need a real Qdrant server and run in CI. CI runs them on Python 3.10 and 3.12, runs the store and MCP server against a real Qdrant server (`qdrant/qdrant:v1.20.0`), builds the Docker image and checks it, runs the real compose stack end to end (a fact survives an app restart), and fails if the eval score drops |
 
 What is **not** verified yet is just as visible: the real Claude API has been called only by the eval's fact
-extractor and the chat reply path; the Claude Desktop connection is confirmed by one manual run on one machine
+extractor, the chat reply path and the answer-accuracy eval (where the same model is also the judge, and no human
+graded the answers); the Claude Desktop connection is confirmed by one manual run on one machine
 (a fact stored in one chat was recalled in a new chat); and there is no public deployment. See
 [DEPLOY.md](DEPLOY.md) for the full verified / not-verified table.
 
@@ -389,7 +394,7 @@ Measured on 2026-11-29 (Intel i5-11320H, Python 3.12, in-process Qdrant). Raw ou
   average, against 1.06 for category 4, and a single search with the question finds few of them. That is
   where query decomposition or a reranker would go next.
 - This measures retrieval only. No model writes an answer, and turns are stored raw rather than as extracted
-  facts, so these numbers are **not comparable** with published LoCoMo scores, which are mostly answer accuracy.
+  facts, so these numbers are **not comparable** with published LoCoMo scores, which are mostly answer accuracy. Answer accuracy is measured separately, [below](#answer-accuracy-with-and-without-memory-locomo-and-longmemeval-s-claude-haiku-5-5).
 - Category 5 (adversarial, no answer in the conversation) is left out because it has nothing to retrieve.
   The authors' evaluation code names category 1 (multi-hop) and 5 (adversarial) but not 2-4 individually, so
   those are shown by number. 3 evidence labels in the dataset could not be parsed, which removed 4 questions.
@@ -503,6 +508,98 @@ bge-small run exactly (every cell identical), so the comparison is like for like
 - **Cost:** about 4 more seconds per question on CPU (50 candidates scored per question), which is why it stays off by
   default. One run per setting; retrieval only, as above.
 
+### Answer accuracy with and without memory (LoCoMo and LongMemEval-S, `claude-haiku-5-5`)
+
+The retrieval runs above show the evidence comes back. This run checks whether a model then **answers correctly**.
+`evals/answer_accuracy.py` asks `claude-haiku-5-5` (effort `low`) each question three ways:
+
+- **none:** the question alone, no memory;
+- **memory:** the question plus the top 10 memories from this repo's store (bge-small), each with its session date;
+- **rerank:** the same, but the top 50 re-ordered by the opt-in MiniLM reranker before taking 10.
+
+The answer is graded by `claude-haiku-5-5` as judge. The judge is shown the question, the gold answer and the
+response, writes one sentence comparing them, then `Verdict: yes` or `Verdict: no`. Retrieval reuses the
+LoCoMo and LongMemEval retrieval code above unchanged. Questions are a stratified sample with a fixed seed (0).
+Every call is counted against a hard cap on both calls and dollars, and cost is computed from the token counts
+at list price ($0.10 per million input tokens, $0.50 per million output).
+
+Measured on 2026-11-29 (Windows laptop, CPU, in-process Qdrant). The key was never printed or written to a file.
+
+#### LoCoMo: 392 questions (100 per category 1, 2, 4; all 92 of category 3)
+
+Raw output: [summary](results/answer_accuracy_haiku55_locomo.txt), [per question](results/answer_accuracy_haiku55_locomo_raw.jsonl)
+(the per-question file holds dataset questions and gold answers, CC BY-NC 4.0, Maharana et al.).
+
+| Category | n | none | memory | rerank | evidence recall@10, memory / rerank | memory hurt / helped |
+|---|---|---|---|---|---|---|
+| 1 (multi-hop) | 100 | 0.000 | 0.290 | 0.360 | 0.397 / 0.536 | 0 / 29 |
+| 2 | 100 | 0.000 | 0.190 | 0.200 | 0.630 / 0.750 | 0 / 19 |
+| 3 | 92 | 0.065 | 0.380 | 0.467 | 0.318 / 0.466 | 2 / 31 |
+| 4 | 100 | 0.020 | 0.630 | 0.770 | 0.680 / 0.870 | 1 / 62 |
+| **all** | **392** | **0.020** | **0.372** | **0.449** | **0.510 / 0.659** | **3 / 141** |
+
+95% Wilson intervals: none 0.010-0.040, memory 0.326-0.421, rerank 0.400-0.498. Mean token F1: 0.034, 0.281, 0.334.
+2,352 calls (cap 2,352), 942,264 input + 167,389 output tokens, **$0.178**. 0 failed calls, 0 unparseable verdicts.
+
+#### LongMemEval-S: 130 questions (25 per type; all 5 scorable single-session-assistant)
+
+Raw output: [summary](results/answer_accuracy_haiku55_longmemeval.txt), [per question](results/answer_accuracy_haiku55_longmemeval_raw.jsonl).
+The memories are the user's turns only, as in the retrieval run; evidence recall is turn-level within the top 10.
+
+| Question type | n | none | memory | rerank | evidence recall@10, memory / rerank | memory hurt / helped |
+|---|---|---|---|---|---|---|
+| knowledge-update | 25 | 0.000 | 1.000 | 1.000 | 0.980 / 1.000 | 0 / 25 |
+| multi-session | 25 | 0.000 | 0.680 | 0.840 | 0.774 / 0.941 | 0 / 17 |
+| single-session-assistant | 5 | 0.200 | 0.800 | 0.800 | 1.000 / 0.800 | 0 / 3 |
+| single-session-preference | 25 | 0.000 | 0.600 | 0.600 | 0.827 / 0.867 | 0 / 15 |
+| single-session-user | 25 | 0.000 | 0.960 | 1.000 | 0.960 / 1.000 | 0 / 24 |
+| temporal-reasoning | 25 | 0.040 | 0.840 | 0.880 | 0.847 / 0.940 | 0 / 20 |
+| **all** | **130** | **0.015** | **0.815** | **0.862** | **0.882 / 0.944** | **0 / 104** |
+
+95% Wilson intervals: none 0.004-0.054, memory 0.740-0.873, rerank 0.792-0.911. Mean token F1: 0.042, 0.439, 0.441.
+780 calls (cap 780), 420,000 input + 75,074 output tokens, **$0.080**. 0 failed calls, 0 unparseable verdicts.
+
+#### What this shows, and where memory does not help
+
+- **Memory is what makes the answers possible.** Without it the model got 8 of 392 LoCoMo and 2 of 130 LongMemEval
+  questions right, mostly by guessing; with the top 10 memories, 146 and 106; with the reranker, 176 and 112.
+- **LoCoMo category 2 barely moves even when the evidence is there.** Accuracy is 0.19 with memory and 0.20 with the
+  reranker, though evidence recall is 0.63 and 0.75. With the reranker, 73 of these questions had every evidence turn
+  in the top 10 and only 16 were answered right. In the 3 such misses I checked, the right turn was in context but the
+  model either took the date from a similar turn or worked out a relative date ("last Friday") wrongly. Better
+  retrieval alone will not fix this.
+- **Memory made 3 LoCoMo answers wrong** (and 0 on LongMemEval). In all 3 the no-memory model hedged a guess that
+  named the right answer, and with memory it gave a confident wrong one ("smartwatch" for "fitness tracker", "fall"
+  for "Christmas", a vague "a book, course, or resource" for "dream interpretation book").
+- **The reranker is not better everywhere.** On LoCoMo it turned 55 wrong answers right and 25 right answers wrong.
+  On LongMemEval it changed nothing on single-session-preference (0.600 both) and single-session-assistant
+  (0.800 both, and its evidence recall there fell from 1.000 to 0.800); its 4 losses there were all preference
+  questions, which are graded against a rubric and are the softest grades in this run.
+- **When the evidence is retrieved, answers are mostly right; when it is not, they are mostly wrong.** On LoCoMo with
+  plain memory: 97/169 right when every evidence turn was in the top 10, 25/150 when none was.
+
+#### Limits
+
+- **Sample size:** 392 + 130 questions, not the full sets. Single-session-assistant has 5 questions, so one question
+  is 20 points. Differences of a few points between memory and rerank are inside the intervals above.
+- **One run** of each, at effort `low`, seed 0. Model answers vary between runs; this was not repeated.
+- **The judge is `claude-haiku-5-5`, the same model that answered,** not the GPT-4o judge the LongMemEval authors use.
+  Its prompt is written here, following the authors' per-type rules (off-by-one allowed on day counts for temporal
+  questions, the updated answer accepted for knowledge updates, a rubric for preferences). No human graded these
+  answers; I read about 20 judge reasons by hand as a spot check, which does not measure how often the judge is wrong.
+- **The judge format was chosen from one case.** In the first 10-question dry run, a bare yes/no judge marked a correct
+  answer wrong 3 times out of 3 at effort `low`; asking for one sentence of reasoning before `Verdict: yes/no` fixed
+  that case 3 of 3 ([diagnosis](results/answer_accuracy_haiku55_judge_diag.txt)). Both dry runs are kept
+  ([first](results/answer_accuracy_haiku55_dryrun1.txt), [second](results/answer_accuracy_haiku55_dryrun2.txt)).
+- **Left out:** LoCoMo category 5 (adversarial) and LongMemEval abstention questions, so refusing to answer is not
+  tested. LongMemEval questions with no evidence in a user turn are left out, as in the retrieval run.
+- **Not comparable with published scores.** Different judge, a sample, raw turns stored instead of extracted facts,
+  k=10 and a short-answer prompt. Read these as with-versus-without memory in this repo, not as a leaderboard entry.
+- Total spend for everything in this section, including both dry runs and the judge diagnosis: about **$0.27**.
+- Reproduce: `LLM_PROVIDER=anthropic LLM_MODEL=claude-haiku-5-5 LLM_EFFORT=low python evals/answer_accuracy.py
+  --locomo-per-category 100 --reranker minilm --max-calls 2352 --max-usd 0.60` (and `--longmemeval-per-type 25
+  --max-calls 780` for the second set). `ANTHROPIC_BASE_URL` must be unset; the script refuses to start otherwise.
+
 ## Roadmap
 
 - [x] Run the evals with a real embedding model and record the numbers (see Evaluation).
@@ -515,4 +612,5 @@ bge-small run exactly (every cell identical), so the comparison is like for like
 - [x] Run the chat reply path against the real Claude API, end to end (2026-11-29: 26/27 and 23/24, 0 leaks).
 - [x] Opt-in reranker, measured both ways: +0.169 recall@5 on LoCoMo, -1 case on each own eval set.
 - [x] Confirm the MCP server inside Claude Desktop (2026-11-29, Windows Store build, Qdrant server: a fact stored in one chat was recalled in a new chat; one manual run).
+- [x] Measure answer accuracy with and without memory on LoCoMo and LongMemEval-S (2026-11-29, `claude-haiku-5-5`, one run on a sample).
 - [ ] Deploy and add the live URL here.

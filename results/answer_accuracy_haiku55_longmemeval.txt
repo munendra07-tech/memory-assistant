@@ -1,0 +1,26 @@
+0 LoCoMo + 130 LongMemEval questions, arms ['none', 'memory', 'rerank']: 780 model calls planned.
+answering model: claude-haiku-5-5, judge: claude-haiku-5-5, effort: low, k=10, embedder: fastembed, reranker: minilm, seed 0
+
+## longmemeval
+
+| Category | n | none acc | memory acc | rerank acc | memory evidence recall@k | rerank evidence recall@k | memory hurt / helped |
+|---|---|---|---|---|---|---|---|
+| knowledge-update | 25 | 0.000 | 1.000 | 1.000 | 0.980 | 1.000 | 0 / 25 |
+| multi-session | 25 | 0.000 | 0.680 | 0.840 | 0.774 | 0.941 | 0 / 17 |
+| single-session-assistant | 5 | 0.200 | 0.800 | 0.800 | 1.000 | 0.800 | 0 / 3 |
+| single-session-preference | 25 | 0.000 | 0.600 | 0.600 | 0.827 | 0.867 | 0 / 15 |
+| single-session-user | 25 | 0.000 | 0.960 | 1.000 | 0.960 | 1.000 | 0 / 24 |
+| temporal-reasoning | 25 | 0.040 | 0.840 | 0.880 | 0.847 | 0.940 | 0 / 20 |
+| **all** | 130 | 0.015 | 0.815 | 0.862 | 0.882 | 0.944 | 0 / 104 |
+
+none: 2/130 judged correct (95% Wilson interval 0.004-0.054), mean token F1 0.042
+memory: 106/130 judged correct (95% Wilson interval 0.740-0.873), mean token F1 0.439
+rerank: 112/130 judged correct (95% Wilson interval 0.792-0.911), mean token F1 0.441
+
+judge replies that were neither yes nor no (counted wrong): 0; failed calls (counted wrong): 0
+'memory hurt / helped' compares the memory arm with the no-memory arm: hurt = right without memory, wrong with it; helped = the reverse.
+
+model calls: 780 (cap 780); tokens: 420000 input, 75074 output (answers 319410 in / 34218 out, judge 100590 in / 40856 out)
+cost at list price ($0.1/M in, $0.5/M out): $0.0795
+retrieval 6263 s, total 6534 s
+raw output: results\answer_accuracy_haiku55_longmemeval_raw.jsonl
