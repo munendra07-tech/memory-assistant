@@ -11,7 +11,7 @@ relevant ones for a question, and keeps one person's memories invisible to every
 doors over the same store: a REST API (`/chat`), an MCP server over stdio, and an MCP server over HTTP with a key.
 
 It is **not** a chatbot, a general RAG system, or a hosted product. Nothing here is deployed publicly, and the
-evaluations are small, retrieval-only, or one run on a sample (see "Known limits").
+evaluations are small, retrieval-only, or two runs on a sample (see "Known limits").
 
 ## Shape
 
@@ -86,11 +86,12 @@ baselines (17/27 and 12/24) so a regression cannot slip in quietly.
   performs on real users.
 - LoCoMo and LongMemEval here measure **retrieval only** (evidence recall@k, raw turns stored, so the replace-a-fact feature is not exercised). It is not comparable with published
   LoCoMo scores, which are mostly answer accuracy.
-- Answer accuracy is measured once, on a sample (392 LoCoMo and 130 LongMemEval-S questions), with
+- Answer accuracy is measured twice, on a sample (392 LoCoMo and 130 LongMemEval-S questions), with
   `claude-haiku-5-5` both answering and judging and no human grading. With the top 10 memories accuracy goes from
-  0.020 to 0.372 (LoCoMo) and 0.015 to 0.815 (LongMemEval-S). LoCoMo category 2 stays at 0.19-0.20 even when the
+  0.020 to 0.372 (LoCoMo) and 0.015 to 0.815 (LongMemEval-S) in run 1, and 0.033 to 0.355 and 0.008 to 0.777 in
+  run 2; 5-6% of verdicts with memory flip between runs. LoCoMo category 2 stays at 0.17-0.22 even when the
   evidence is retrieved, so the reader's date reasoning, not retrieval, is the limit there. Memory made 3 LoCoMo
-  answers wrong. Refusal (LoCoMo category 5, LongMemEval abstention) is not tested.
+  answers wrong in run 1 and 5 in run 2. Refusal (LoCoMo category 5, LongMemEval abstention) is not tested.
 - Multi-hop questions are the weakest (recall@5 of 0.280 with bge-small; 0.416 with the reranker).
 - Nothing is deployed. There is no TLS, no per-user keys and no MCP rate limit (see [DEPLOY.md](../DEPLOY.md)).
 - The Claude Desktop connection is confirmed by one manual run (Windows, Microsoft Store build, 2026-11-29): a
@@ -101,8 +102,8 @@ baselines (17/27 and 12/24) so a regression cannot slip in quietly.
 
 1. Query decomposition for multi-hop questions, measured on LoCoMo category 1.
 2. ~~An answer-accuracy run with a model as judge, inside a fixed spend cap~~ (done 2026-11-29, see the README).
-   Next on that: repeat it to see the run-to-run spread, have a person grade a sample to check the judge, and add
-   the refusal questions. It is still not comparable with published numbers (different judge, a sample, raw turns).
+   A second run (done) moved overall accuracy by up to 3.8 points. Next on that: have a person grade a sample to
+   check the judge, and add the refusal questions. It is still not comparable with published numbers (different judge, a sample, raw turns).
 3. Per-user keys, TLS behind a proxy and OpenTelemetry traces, then a small public deployment.
 
 ## Questions I should be able to answer
@@ -114,7 +115,7 @@ baselines (17/27 and 12/24) so a regression cannot slip in quietly.
 - *Why is your best retrieval setting not the default?* The reranker helps long logs and hurts short facts on
   this repo's own sets, and is 7 times slower; I report both.
 - *Why are your LoCoMo numbers not comparable with papers?* The retrieval numbers measure whether the evidence
-  turn is retrieved. The answer-accuracy run does measure answers, but on a sample, once, with the same model as
+  turn is retrieved. The answer-accuracy runs do measure answers, but on a sample, twice, with the same model as
   judge, and without the adversarial questions, so it compares with and without memory here, not with papers.
 - *Does memory ever make answers worse?* Yes, measured: 3 of 392 LoCoMo questions were right without memory and
   wrong with it, and the reranker turned 25 right LoCoMo answers wrong while fixing 55.

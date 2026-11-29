@@ -3,24 +3,6 @@
 All notable changes. Numbers are measured and tied to raw files in [`results/`](results) or to a command in the
 [README](README.md); where something was run once or by hand, it says so.
 
-## Unreleased
-
-### Added
-- **Answer accuracy with and without memory** (`evals/answer_accuracy.py`), `claude-haiku-5-5` answering and
-  judging, top 10 memories from bge-small, one run on a stratified sample: LoCoMo (392 questions) 0.020 with no
-  memory, 0.372 with memory, 0.449 with the reranker; LongMemEval-S (130) 0.015, 0.815, 0.862. 3,132 calls,
-  $0.257 from token counts (about $0.27 with the two 10-question dry runs and a judge check). Memory made 3 LoCoMo
-  answers wrong; LoCoMo category 2 stays at 0.19-0.20 even when the evidence is retrieved. Raw output in `results/`.
-  Calls and dollars are capped, and the script refuses to start with `ANTHROPIC_BASE_URL` set.
-- **A second run of the same answer-accuracy setup** (same questions and retrieved memories): LoCoMo 0.033, 0.355,
-  0.457; LongMemEval-S 0.008, 0.777, 0.831. 5-6% of memory and rerank verdicts differ between the runs, so overall accuracy
-  moved by up to 3.8 points; the reranker's tie with memory on preference questions became a loss (0.480 against
-  0.520). $0.257; about $0.53 for the whole section.
-
-### Known limits
-- Two runs, a sample, the same model as judge, no human grading; refusal questions left out. Not comparable with
-  published scores.
-
 ## 0.2.0 - 2026-11-29
 
 ### Added
@@ -44,6 +26,16 @@ All notable changes. Numbers are measured and tied to raw files in [`results/`](
 - **A harder second eval set** (24 cases, written and committed before they were run) and `docs/DESIGN.md`.
 - **CI:** a real Qdrant server job, a Docker build job and a full Docker Compose job, plus gates on both offline eval sets.
 - Offline demo `examples/demo.py` (its output is guarded by a test), MIT licence, `SECURITY.md`, `CONTRIBUTING.md`.
+- **Answer accuracy with and without memory** (`evals/answer_accuracy.py`), `claude-haiku-5-5` answering and
+  judging, top 10 memories from bge-small, first run on a stratified sample: LoCoMo (392 questions) 0.020 with no
+  memory, 0.372 with memory, 0.449 with the reranker; LongMemEval-S (130) 0.015, 0.815, 0.862. 3,132 calls,
+  $0.257 from token counts (about $0.27 with the two 10-question dry runs and a judge check). Memory made 3 LoCoMo
+  answers wrong; LoCoMo category 2 stays at 0.19-0.20 even when the evidence is retrieved. Raw output in `results/`.
+  Calls and dollars are capped, and the script refuses to start with `ANTHROPIC_BASE_URL` set.
+- **A second run of the same answer-accuracy setup** (same questions and retrieved memories): LoCoMo 0.033, 0.355,
+  0.457; LongMemEval-S 0.008, 0.777, 0.831. 5-6% of memory and rerank verdicts differ between the runs, so overall accuracy
+  moved by up to 3.8 points; the reranker's tie with memory on preference questions became a loss (0.480 against
+  0.520). $0.257; about $0.53 for the whole section.
 
 ### Fixed
 - Importing the web module built the app and opened the store, so the MCP server opened an on-disk folder twice in one
@@ -56,6 +48,8 @@ All notable changes. Numbers are measured and tied to raw files in [`results/`](
   published answer-accuracy scores.
 - Not deployed; no TLS, per-user keys or MCP rate limit (see [DEPLOY.md](DEPLOY.md)).
 - The Claude Desktop confirmation is one manual run on one machine.
+- Answer accuracy: two runs, a sample, the same model as judge, no human grading; refusal questions left out. Not comparable with
+  published scores.
 
 ## 0.1.0
 
