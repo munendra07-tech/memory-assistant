@@ -124,3 +124,53 @@ def test_the_report_lists_every_question_type_and_the_skip_counts():
 def test_main_reports_a_missing_dataset_instead_of_crashing(tmp_path, capsys):
     assert lm.main(["--data", str(tmp_path / "nope.json")]) == 2
     assert "dataset not found" in capsys.readouterr().err
+
+
+# --- the opt-in reranker ---------------------------------------------------------------------------------------
+
+class _KeywordReranker:
+    """A stand-in cross-encoder: texts containing the keyword score 1, others 0. No model needed."""
+
+    def __init__(self, keyword, candidates=50):
+        self.keyword, self.candidates, self.calls = keyword, candidates, []
+
+    def scores(self, query, texts):
+        self.calls.append(len(texts))
+        return [1.0 if self.keyword in t else 0.0 for t in texts]
+
+
+def test_rerank_order_reorders_only_the_top_candidates_and_keeps_ties_in_embedding_order():
+    docs = [("d0", "plain"), ("d1", "has KEY"), ("d2", "plain too"), ("d3", "also KEY"), ("d4", "tail KEY")]
+    ranking = [0, 1, 2, 3, 4]                       # embedding order
+    out = lm.rerank_order(docs, "q", ranking, _KeywordReranker("KEY", candidates=4))
+    assert out == [1, 3, 0, 2, 4]                   # KEY turns first (stable), d4 is below the cut and stays last
+    assert lm.rerank_order(docs, "q", [0], _KeywordReranker("KEY")) == [0]   # fewer than 2 candidates: unchanged
+
+
+def test_the_reranked_arm_is_scored_separately_and_the_embedding_arm_is_unchanged():
+    entry = _entry_with_evidence("q1")
+    plain = lm.evaluate([entry], embedder_from_name("hash"))
+    reranker = _KeywordReranker("greyhound")
+    both = lm.evaluate([entry], embedder_from_name("hash"), reranker=reranker)
+    assert both["metrics"]["all"]["turn_any@5"] == plain["metrics"]["all"]["turn_any@5"]    # embedding arm identical
+    assert both["metrics"]["all"]["rr_turn_all@5"] == 1.0 and "rr_session_any@10" in both["metrics"]["all"]
+    assert reranker.calls                                        # the reranker was really used
+
+
+def test_a_reranker_that_prefers_the_wrong_turn_lowers_the_reranked_arm_only():
+    entry = _entry("q", "single-session-user", "What is the name of my greyhound?", [
+        ("answer_a", [_turn("user", EVIDENCE, True)]),
+        ("sharegpt_b", [_turn("user", "I love baking sourdough bread every weekend")]),
+        ("sharegpt_c", [_turn("user", "My sourdough starter is called Doughy McDoughface")]),
+        ("sharegpt_d", [_turn("user", "Tell me about the history of Rome in detail")]),
+    ])
+    result = lm.evaluate([entry], embedder_from_name("hash"), reranker=_KeywordReranker("sourdough"))
+    m = result["metrics"]["all"]
+    # two wrong turns pushed above the evidence put it at rank 3 (the authors' DCG weights ranks 1 and 2 equally)
+    assert m["turn_ndcg@5"] == 1.0 and m["rr_turn_ndcg@5"] < 1.0
+
+
+def test_the_report_labels_the_reranked_arm():
+    result = lm.evaluate([_entry_with_evidence("q1")], embedder_from_name("hash"), reranker=_KeywordReranker("x"))
+    assert "reranker" in lm.format_report(result, "hash", arm="rr_")
+    assert "reranker" not in lm.format_report(result, "hash")

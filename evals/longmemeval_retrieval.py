@@ -18,6 +18,10 @@ unique key per document so the store's near-duplicate merging cannot change the 
 Text is cut to the store's 2,000-character limit; in LongMemEval-S that touches 0.68% of user turns and 1 of
 the 842 evidence turns (the embedding model reads only about 512 tokens anyway).
 
+With --reranker minilm the same pass also scores the opt-in second stage the app offers (RERANKER=minilm): the top
+`candidates` (50) embedding results are re-ordered by a cross-encoder and everything below stays in embedding order,
+exactly as MemoryStore.search() does. Both orderings come from one embedding pass over identical candidates.
+
 It measures retrieval only: no language model reads the results or answers. Not comparable with
 answer-accuracy scores. nDCG here uses the authors' DCG definition (ranks 1 and 2 weighted equally).
 
@@ -43,6 +47,7 @@ sys.path.insert(0, str(ROOT))
 
 from app.embeddings import embedder_from_name  # noqa: E402
 from app.memory import MAX_TEXT_LENGTH, MemoryStore  # noqa: E402
+from app.rerank import reranker_from_name  # noqa: E402
 
 DEFAULT_DATA = ROOT / ".data" / "longmemeval" / "longmemeval_s_cleaned.json"
 SESSION_KS = (5, 10)
@@ -120,8 +125,19 @@ def build_corpora(entry: dict) -> tuple[list, list]:
     return turns, sessions
 
 
-def rank_documents(docs: list, query: str, embedder) -> tuple[list, int, int]:
-    """Index docs in a private store and return (ranking as indices into docs, truncated, empty)."""
+def rerank_order(docs: list, query: str, ranking: list, reranker) -> list:
+    """Re-order the top `reranker.candidates` of an embedding ranking; keep the rest in embedding order."""
+    head, tail = ranking[: reranker.candidates], ranking[reranker.candidates:]
+    if len(head) < 2:
+        return list(ranking)
+    texts = [docs[i][1][:MAX_TEXT_LENGTH] for i in head]
+    scores = reranker.scores(query, texts)
+    order = sorted(range(len(head)), key=lambda i: scores[i], reverse=True)
+    return [head[i] for i in order] + tail
+
+
+def rank_documents(docs: list, query: str, embedder, reranker=None) -> tuple:
+    """Index docs in a private store. Returns (embedding ranking, reranked ranking or None, truncated, empty)."""
     store = MemoryStore(embedder)
     index_of: dict = {}
     truncated = empty = 0
@@ -135,34 +151,38 @@ def rank_documents(docs: list, query: str, embedder) -> tuple[list, int, int]:
         memory, _ = store.add(USER, text, key=f"d{i}")
         index_of[memory.id] = i
     found = store.search(USER, query, limit=max(len(index_of), 1), threshold=-1.0)
-    return [index_of[m.id] for m in found], truncated, empty
+    ranking = [index_of[m.id] for m in found]
+    reranked = rerank_order(docs, query, ranking, reranker) if reranker else None
+    return ranking, reranked, truncated, empty
 
 
-def score_question(entry: dict, embedder) -> dict:
-    turns, sessions = build_corpora(entry)
-    out = {"truncated_turns": 0, "empty_turns": 0, "metrics": {}}
-
-    turn_ids = [d for d, _ in turns]
-    turn_rank, trunc, empty = rank_documents(turns, entry["question"], embedder)
-    out["truncated_turns"], out["empty_turns"] = trunc, empty
+def _metrics(out: dict, arm: str, turn_rank: list, session_rank: list, turn_ids: list, session_ids: list) -> None:
     correct_turns = [d for d in turn_ids if "answer" in d]
-    for k in TURN_KS:
-        any_, all_, nd = evaluate_retrieval(turn_rank, correct_turns, turn_ids, k)
-        out["metrics"][f"turn_any@{k}"], out["metrics"][f"turn_all@{k}"], out["metrics"][f"turn_ndcg@{k}"] = any_, all_, nd
-    for k in SESSION_KS:
-        any_, all_, nd = evaluate_retrieval_turn2session(turn_rank, correct_turns, turn_ids, k)
-        out["metrics"][f"t2s_any@{k}"], out["metrics"][f"t2s_all@{k}"], out["metrics"][f"t2s_ndcg@{k}"] = any_, all_, nd
-
-    session_ids = [d for d, _ in sessions]
-    session_rank, _, _ = rank_documents(sessions, entry["question"], embedder)
     correct_sessions = [d for d in session_ids if "answer" in d]
+    for k in TURN_KS:
+        a, b, c = evaluate_retrieval(turn_rank, correct_turns, turn_ids, k)
+        out[f"{arm}turn_any@{k}"], out[f"{arm}turn_all@{k}"], out[f"{arm}turn_ndcg@{k}"] = a, b, c
     for k in SESSION_KS:
-        any_, all_, nd = evaluate_retrieval(session_rank, correct_sessions, session_ids, k)
-        out["metrics"][f"session_any@{k}"], out["metrics"][f"session_all@{k}"], out["metrics"][f"session_ndcg@{k}"] = any_, all_, nd
+        a, b, c = evaluate_retrieval_turn2session(turn_rank, correct_turns, turn_ids, k)
+        out[f"{arm}t2s_any@{k}"], out[f"{arm}t2s_all@{k}"], out[f"{arm}t2s_ndcg@{k}"] = a, b, c
+        a, b, c = evaluate_retrieval(session_rank, correct_sessions, session_ids, k)
+        out[f"{arm}session_any@{k}"], out[f"{arm}session_all@{k}"], out[f"{arm}session_ndcg@{k}"] = a, b, c
+
+
+def score_question(entry: dict, embedder, reranker=None) -> dict:
+    turns, sessions = build_corpora(entry)
+    turn_ids = [d for d, _ in turns]
+    session_ids = [d for d, _ in sessions]
+    turn_rank, turn_rr, trunc, empty = rank_documents(turns, entry["question"], embedder, reranker)
+    session_rank, session_rr, _, _ = rank_documents(sessions, entry["question"], embedder, reranker)
+    out = {"truncated_turns": trunc, "empty_turns": empty, "metrics": {}}
+    _metrics(out["metrics"], "", turn_rank, session_rank, turn_ids, session_ids)
+    if reranker:
+        _metrics(out["metrics"], "rr_", turn_rr, session_rr, turn_ids, session_ids)
     return out
 
 
-def evaluate(entries: list, embedder, progress: bool = False) -> dict:
+def evaluate(entries: list, embedder, progress: bool = False, reranker=None) -> dict:
     by_type = defaultdict(lambda: defaultdict(list))
     skipped = defaultdict(int)
     truncated = empty = scored = 0
@@ -172,7 +192,7 @@ def evaluate(entries: list, embedder, progress: bool = False) -> dict:
         if not ok:
             skipped[reason] += 1
             continue
-        result = score_question(entry, embedder)
+        result = score_question(entry, embedder, reranker)
         scored += 1
         truncated += result["truncated_turns"]
         empty += result["empty_turns"]
@@ -196,14 +216,14 @@ def evaluate(entries: list, embedder, progress: bool = False) -> dict:
     }
 
 
-def format_report(r: dict, embedder: str) -> str:
+def format_report(r: dict, embedder: str, arm: str = "") -> str:
     types = sorted(t for t in r["metrics"] if t != "all") + ["all"]
 
     def table(title: str, columns: list, prefix: str) -> list:
         lines = [f"### {title}", "", "| Question type | Questions | " + " | ".join(c[0] for c in columns) + " |",
                  "|---|---|" + "---|" * len(columns)]
         for t in types:
-            cells = " | ".join(f"{r['metrics'][t][prefix + c[1]]:.3f}" for c in columns)
+            cells = " | ".join(f"{r['metrics'][t][arm + prefix + c[1]]:.3f}" for c in columns)
             bold = "**" if t == "all" else ""
             lines.append(f"| {bold}{t}{bold} | {r['count'][t]} | {cells} |")
         return lines + [""]
@@ -211,7 +231,7 @@ def format_report(r: dict, embedder: str) -> str:
     s_cols = [("any@5", "_any@5"), ("all@5", "_all@5"), ("any@10", "_any@10"), ("all@10", "_all@10"), ("nDCG@10", "_ndcg@10")]
     t_cols = [("any@5", "_any@5"), ("all@5", "_all@5"), ("any@10", "_any@10"), ("all@10", "_all@10"),
               ("any@50", "_any@50"), ("all@50", "_all@50")]
-    lines = [f"LongMemEval-S retrieval, embedder: {embedder}", "",
+    lines = [f"LongMemEval-S retrieval, embedder: {embedder}" + (" + cross-encoder reranker on the top 50" if arm else ""), "",
              f"scored questions: {r['scored']} | skipped: {r['skipped']}",
              f"documents cut to {MAX_TEXT_LENGTH} chars: {r['truncated_turns']} turns | blank turns not indexed: {r['empty_turns']}",
              f"run time: {r['seconds']:.0f} s", ""]
@@ -225,6 +245,8 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--data", type=Path, default=DEFAULT_DATA)
     parser.add_argument("--embedder", choices=["hash", "fastembed"], default="hash")
+    parser.add_argument("--reranker", choices=["none", "minilm"], default="none",
+                        help="also score the opt-in cross-encoder second stage (same embedding pass)")
     parser.add_argument("--limit", type=int, default=0, help="only the first N questions (a quick trial)")
     parser.add_argument("--types", default="", help="comma-separated question types to include")
     parser.add_argument("--json", type=Path, default=None, help="also write the summary as JSON")
@@ -239,8 +261,11 @@ def main(argv=None) -> int:
         entries = [e for e in entries if e["question_type"] in wanted]
     if args.limit:
         entries = entries[: args.limit]
-    result = evaluate(entries, embedder_from_name(args.embedder), progress=True)
+    reranker = reranker_from_name(args.reranker)
+    result = evaluate(entries, embedder_from_name(args.embedder), progress=True, reranker=reranker)
     print(format_report(result, args.embedder))
+    if reranker:
+        print("\n" + format_report(result, args.embedder, arm="rr_"))
     if args.json:
         args.json.write_text(json.dumps(result, indent=2))
     return 0
