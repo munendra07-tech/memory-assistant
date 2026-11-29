@@ -19,6 +19,8 @@ All notable changes. Numbers are measured and tied to raw files in [`results/`](
   for the offline baseline, 0 cross-user results.
 - **Second public benchmark:** LongMemEval-S retrieval (419 scored questions, the authors' protocol, metric code checked against theirs):
   session-level recall_all@10 0.938 with bge-small against 0.666 for the offline baseline; retrieval only.
+  With the opt-in reranker: session recall_all@10 0.974 and turn-level recall_all@5 0.788 (from 0.613), but lower on the
+  small preference and assistant categories (see README).
 - **Opt-in reranker** (`RERANKER=minilm`): recall@5 0.655 on LoCoMo, slightly worse on this repo's own short-fact sets
   (25/27 and 22/24 against 26/27 and 23/24) and about 7 times slower, so it is off by default.
 - **A harder second eval set** (24 cases, written and committed before they were run) and `docs/DESIGN.md`.

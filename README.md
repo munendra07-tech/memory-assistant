@@ -470,9 +470,38 @@ The full files also give recall at 5 and 10, nDCG, and the authors' turn-to-sess
   comparable with the figures above: the caption does not name the split (the paper's main retrieval tables use the
   10-times-larger M version), "Recall" is not defined as any-hit or all-hit, and the paper's "round" is not the code's
   "turn". Higher numbers here do not mean a better system.
+- **The reranker helps most where several turns are needed** (next section), which is where this list said it would.
 - Two questions were checked by hand (the labelled evidence is the right turns and the ranks look sensible), and the
   metric code matches the authors' on 30,000 random comparisons. One run per embedder.
 - Reproduce: the download command and `python evals/longmemeval_retrieval.py --embedder fastembed` are at the top of the script.
+
+#### With the opt-in cross-encoder reranker (`RERANKER=minilm`)
+
+Same 419 questions, same code, one extra pass: the top 50 turns (or sessions) from bge-small are re-ordered by the
+ms-marco MiniLM cross-encoder, and both orderings are scored in the one run. The embedding half reproduced the earlier
+bge-small run exactly (every cell identical), so the comparison is like for like. Raw output:
+[results/longmemeval_retrieval_fastembed_minilm.txt](results/longmemeval_retrieval_fastembed_minilm.txt). Each cell is
+**bge-small -> bge-small + reranker**. Run time was 4,283 s against 2,503 s, about 1.7 times as long overall.
+
+| Question type | Questions | Session all@5 | Session all@10 | Turn all@5 | Turn all@10 | Turn all@50 |
+|---|---|---|---|---|---|---|
+| knowledge-update | 72 | 0.944 -> 1.000 | 0.972 -> 1.000 | 0.736 -> 0.958 | 0.972 -> 1.000 | 1.000 -> 1.000 |
+| multi-session | 121 | 0.802 -> 0.926 | 0.917 -> 0.975 | 0.438 -> 0.678 | 0.653 -> 0.785 | 0.901 -> 0.901 |
+| single-session-user | 64 | 0.953 -> 1.000 | 0.984 -> 1.000 | 0.922 -> 0.984 | 0.953 -> 0.984 | 0.984 -> 0.984 |
+| single-session-preference | 30 | 0.867 -> 0.833 | 0.900 -> 0.933 | 0.667 -> 0.600 | 0.767 -> 0.800 | 0.967 -> 0.967 |
+| temporal-reasoning | 127 | 0.803 -> 0.890 | 0.921 -> 0.953 | 0.528 -> 0.740 | 0.701 -> 0.819 | 0.961 -> 0.961 |
+| single-session-assistant (only 5 scored) | 5 | 1.000 -> 1.000 | 1.000 -> 1.000 | 1.000 -> 0.800 | 1.000 -> 0.800 | 1.000 -> 1.000 |
+| **all** | **419** | **0.857 -> 0.933** | **0.938 -> 0.974** | **0.613 -> 0.788** | **0.780 -> 0.864** | **0.955 -> 0.955** |
+
+- **It helps overall and most on the multi-turn questions:** turn-level all@5 0.438 -> 0.678 (multi-session) and
+  0.528 -> 0.740 (temporal-reasoning).
+- **It is not better everywhere.** On single-session-preference (30 questions) session all@5 and turn all@5 went down
+  (0.867 -> 0.833, 0.667 -> 0.600), and on single-session-assistant (5 questions, so one question is 20 points) turn
+  all@5 fell from 1.000 to 0.800. These categories are small, so treat those drops as a warning, not as an estimate.
+- **Turn-level all@50 is unchanged by construction:** the reranker only re-orders the 50 candidates, so it cannot find
+  evidence that was not already in them. The 0.955 ceiling there is what a better first stage would have to raise.
+- **Cost:** about 4 more seconds per question on CPU (50 candidates scored per question), which is why it stays off by
+  default. One run per setting; retrieval only, as above.
 
 ## Roadmap
 
