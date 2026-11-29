@@ -1,0 +1,250 @@
+"""Retrieval benchmark on LongMemEval (Wu et al., ICLR 2025): does search() find the turn or session that holds the answer?
+
+LongMemEval-S has 500 questions. Each one comes with its own chat history of about 48 sessions (about 115k
+tokens) in which the evidence is buried; evidence turns are flagged `has_answer`. This script follows the
+authors' own retrieval protocol (src/retrieval/run_retrieval.py and eval_utils.py in their repository):
+
+  * only the USER's turns are indexed, one document per turn (turn level) or one per session, made of the
+    session's user turns joined together (session level);
+  * a turn's id is "<session id>_<position>"; evidence is the user turns flagged `has_answer`, and evidence
+    sessions are the ones with at least one such turn;
+  * metrics are recall_any@k, recall_all@k and nDCG@k, and turn-level results can be converted to session
+    level (the authors' `evaluate_retrieval_turn2session`, copied here);
+  * abstention questions (id ends in `_abs`) and questions with no evidence in a user turn are not scored.
+
+Each question gets its own private in-memory MemoryStore (one user per question), so isolation holds by
+construction and nothing leaks between questions. Every document goes through the normal add() path, with a
+unique key per document so the store's near-duplicate merging cannot change the ranking being measured.
+Text is cut to the store's 2,000-character limit; in LongMemEval-S that touches 0.68% of user turns and 1 of
+the 842 evidence turns (the embedding model reads only about 512 tokens anyway).
+
+It measures retrieval only: no language model reads the results or answers. Not comparable with
+answer-accuracy scores. nDCG here uses the authors' DCG definition (ranks 1 and 2 weighted equally).
+
+The dataset is not in this repo (277 MB; MIT licence on the Hugging Face card). Download it once:
+
+    mkdir -p .data/longmemeval && curl -L -o .data/longmemeval/longmemeval_s_cleaned.json \\
+        https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/resolve/main/longmemeval_s_cleaned.json
+    python evals/longmemeval_retrieval.py --embedder fastembed
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sys
+import time
+from collections import defaultdict
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from app.embeddings import embedder_from_name  # noqa: E402
+from app.memory import MAX_TEXT_LENGTH, MemoryStore  # noqa: E402
+
+DEFAULT_DATA = ROOT / ".data" / "longmemeval" / "longmemeval_s_cleaned.json"
+SESSION_KS = (5, 10)
+TURN_KS = (5, 10, 50)
+USER = "q"  # each question has its own store, so one fixed user id is enough
+
+
+# --- the authors' metrics (src/retrieval/eval_utils.py), without numpy --------------------------------------
+
+def dcg(relevances: list, k: int) -> float:
+    rel = list(relevances)[:k]
+    if not rel:
+        return 0.0
+    return rel[0] + sum(r / math.log2(i + 1) for i, r in enumerate(rel) if i >= 1)
+
+
+def ndcg(rankings: list, correct_docs: list, corpus_ids: list, k: int) -> float:
+    correct = set(correct_docs)
+    relevances = [1 if doc in correct else 0 for doc in corpus_ids]
+    actual = dcg([relevances[i] for i in rankings[:k]], k)
+    ideal = dcg(sorted(relevances, reverse=True), k)
+    return 0.0 if ideal == 0 else actual / ideal
+
+
+def evaluate_retrieval(rankings: list, correct_docs: list, corpus_ids: list, k: int) -> tuple:
+    recalled = {corpus_ids[i] for i in rankings[:k]}
+    recall_any = float(any(doc in recalled for doc in correct_docs))
+    recall_all = float(all(doc in recalled for doc in correct_docs))
+    return recall_any, recall_all, ndcg(rankings, correct_docs, corpus_ids, k)
+
+
+def evaluate_retrieval_turn2session(rankings: list, correct_docs: list, corpus_ids: list, k: int) -> tuple:
+    """Turn-level results scored at session level: k is widened until k distinct sessions are covered."""
+
+    def strip_turn_id(doc_id: str) -> str:
+        return "_".join(doc_id.split("_")[:-1])
+
+    correct_sessions = list({strip_turn_id(d) for d in correct_docs})
+    session_ids = [strip_turn_id(d) for d in corpus_ids]
+    effective_k = k
+    unique = {session_ids[i] for i in rankings[:effective_k]}
+    while effective_k <= len(session_ids) and len(unique) < k:
+        effective_k += 1
+        unique = {session_ids[i] for i in rankings[:effective_k]}
+    return evaluate_retrieval(rankings, correct_sessions, session_ids, effective_k)
+
+
+# --- corpus and labels (src/retrieval/run_retrieval.py, process_item_flat_index) -------------------------------
+
+def is_scored(entry: dict) -> tuple[bool, str]:
+    """(scored?, reason if not). The authors skip abstention questions and questions without a user-side target."""
+    if "_abs" in entry["question_id"]:
+        return False, "abstention"
+    has_target = any(
+        t.get("has_answer") for sess in entry["haystack_sessions"] for t in sess if t["role"] == "user"
+    )
+    return (True, "") if has_target else (False, "no user-side evidence")
+
+
+def build_corpora(entry: dict) -> tuple[list, list]:
+    """Returns (turn_docs, session_docs), each a list of (document id, text). Evidence ids keep 'answer'."""
+    turns, sessions = [], []
+    for sid, sess in zip(entry["haystack_session_ids"], entry["haystack_sessions"]):
+        user_turns = [(i, t) for i, t in enumerate(sess) if t["role"] == "user"]
+        is_answer_session = "answer" in sid
+        for i, t in user_turns:
+            doc_id = f"{sid}_{i + 1}"
+            if is_answer_session and not t.get("has_answer"):
+                doc_id = doc_id.replace("answer", "noans")
+            turns.append((doc_id, t["content"]))
+        session_id = sid
+        if is_answer_session and not any(t.get("has_answer") for _, t in user_turns):
+            session_id = sid.replace("answer", "noans")
+        sessions.append((session_id, " ".join(t["content"] for _, t in user_turns)))
+    return turns, sessions
+
+
+def rank_documents(docs: list, query: str, embedder) -> tuple[list, int, int]:
+    """Index docs in a private store and return (ranking as indices into docs, truncated, empty)."""
+    store = MemoryStore(embedder)
+    index_of: dict = {}
+    truncated = empty = 0
+    for i, (_, text) in enumerate(docs):
+        if not text.strip():
+            empty += 1
+            continue
+        if len(text) > MAX_TEXT_LENGTH:
+            truncated += 1
+            text = text[:MAX_TEXT_LENGTH]
+        memory, _ = store.add(USER, text, key=f"d{i}")
+        index_of[memory.id] = i
+    found = store.search(USER, query, limit=max(len(index_of), 1), threshold=-1.0)
+    return [index_of[m.id] for m in found], truncated, empty
+
+
+def score_question(entry: dict, embedder) -> dict:
+    turns, sessions = build_corpora(entry)
+    out = {"truncated_turns": 0, "empty_turns": 0, "metrics": {}}
+
+    turn_ids = [d for d, _ in turns]
+    turn_rank, trunc, empty = rank_documents(turns, entry["question"], embedder)
+    out["truncated_turns"], out["empty_turns"] = trunc, empty
+    correct_turns = [d for d in turn_ids if "answer" in d]
+    for k in TURN_KS:
+        any_, all_, nd = evaluate_retrieval(turn_rank, correct_turns, turn_ids, k)
+        out["metrics"][f"turn_any@{k}"], out["metrics"][f"turn_all@{k}"], out["metrics"][f"turn_ndcg@{k}"] = any_, all_, nd
+    for k in SESSION_KS:
+        any_, all_, nd = evaluate_retrieval_turn2session(turn_rank, correct_turns, turn_ids, k)
+        out["metrics"][f"t2s_any@{k}"], out["metrics"][f"t2s_all@{k}"], out["metrics"][f"t2s_ndcg@{k}"] = any_, all_, nd
+
+    session_ids = [d for d, _ in sessions]
+    session_rank, _, _ = rank_documents(sessions, entry["question"], embedder)
+    correct_sessions = [d for d in session_ids if "answer" in d]
+    for k in SESSION_KS:
+        any_, all_, nd = evaluate_retrieval(session_rank, correct_sessions, session_ids, k)
+        out["metrics"][f"session_any@{k}"], out["metrics"][f"session_all@{k}"], out["metrics"][f"session_ndcg@{k}"] = any_, all_, nd
+    return out
+
+
+def evaluate(entries: list, embedder, progress: bool = False) -> dict:
+    by_type = defaultdict(lambda: defaultdict(list))
+    skipped = defaultdict(int)
+    truncated = empty = scored = 0
+    start = time.perf_counter()
+    for n, entry in enumerate(entries, 1):
+        ok, reason = is_scored(entry)
+        if not ok:
+            skipped[reason] += 1
+            continue
+        result = score_question(entry, embedder)
+        scored += 1
+        truncated += result["truncated_turns"]
+        empty += result["empty_turns"]
+        for name, value in result["metrics"].items():
+            by_type[entry["question_type"]][name].append(value)
+            by_type["all"][name].append(value)
+        if progress and n % 20 == 0:
+            print(f"  {n}/{len(entries)} questions, {scored} scored, {time.perf_counter() - start:.0f}s", file=sys.stderr)
+
+    def mean(xs):
+        return sum(xs) / len(xs)
+
+    return {
+        "scored": scored,
+        "skipped": dict(skipped),
+        "truncated_turns": truncated,
+        "empty_turns": empty,
+        "count": {t: len(v["turn_any@5"]) for t, v in by_type.items()},
+        "metrics": {t: {m: mean(v) for m, v in ms.items()} for t, ms in by_type.items()},
+        "seconds": time.perf_counter() - start,
+    }
+
+
+def format_report(r: dict, embedder: str) -> str:
+    types = sorted(t for t in r["metrics"] if t != "all") + ["all"]
+
+    def table(title: str, columns: list, prefix: str) -> list:
+        lines = [f"### {title}", "", "| Question type | Questions | " + " | ".join(c[0] for c in columns) + " |",
+                 "|---|---|" + "---|" * len(columns)]
+        for t in types:
+            cells = " | ".join(f"{r['metrics'][t][prefix + c[1]]:.3f}" for c in columns)
+            bold = "**" if t == "all" else ""
+            lines.append(f"| {bold}{t}{bold} | {r['count'][t]} | {cells} |")
+        return lines + [""]
+
+    s_cols = [("any@5", "_any@5"), ("all@5", "_all@5"), ("any@10", "_any@10"), ("all@10", "_all@10"), ("nDCG@10", "_ndcg@10")]
+    t_cols = [("any@5", "_any@5"), ("all@5", "_all@5"), ("any@10", "_any@10"), ("all@10", "_all@10"),
+              ("any@50", "_any@50"), ("all@50", "_all@50")]
+    lines = [f"LongMemEval-S retrieval, embedder: {embedder}", "",
+             f"scored questions: {r['scored']} | skipped: {r['skipped']}",
+             f"documents cut to {MAX_TEXT_LENGTH} chars: {r['truncated_turns']} turns | blank turns not indexed: {r['empty_turns']}",
+             f"run time: {r['seconds']:.0f} s", ""]
+    lines += table("Session-level (one document per session)", s_cols, "session")
+    lines += table("Turn-level (one document per user turn)", t_cols, "turn")
+    lines += table("Turn-level results scored per session (authors' turn2session)", s_cols, "t2s")
+    return "\n".join(lines)
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--data", type=Path, default=DEFAULT_DATA)
+    parser.add_argument("--embedder", choices=["hash", "fastembed"], default="hash")
+    parser.add_argument("--limit", type=int, default=0, help="only the first N questions (a quick trial)")
+    parser.add_argument("--types", default="", help="comma-separated question types to include")
+    parser.add_argument("--json", type=Path, default=None, help="also write the summary as JSON")
+    args = parser.parse_args(argv)
+
+    if not args.data.exists():
+        print(f"dataset not found: {args.data}\nSee the download command at the top of this file.", file=sys.stderr)
+        return 2
+    entries = json.loads(args.data.read_text())
+    if args.types:
+        wanted = {t.strip() for t in args.types.split(",")}
+        entries = [e for e in entries if e["question_type"] in wanted]
+    if args.limit:
+        entries = entries[: args.limit]
+    result = evaluate(entries, embedder_from_name(args.embedder), progress=True)
+    print(format_report(result, args.embedder))
+    if args.json:
+        args.json.write_text(json.dumps(result, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
