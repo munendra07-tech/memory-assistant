@@ -3,6 +3,16 @@
 All notable changes. Numbers are measured and tied to raw files in [`results/`](results) or to a command in the
 [README](README.md); where something was run once or by hand, it says so.
 
+## Unreleased
+
+### Added
+- **Public demo mode** (`DEMO=1`): a page at `/` with a privacy banner and a random user id per browser; refuses to
+  start with an `API_KEY`; memories older than `DEMO_RETENTION_HOURS` (24) are deleted, and new messages get 503 once
+  `DEMO_MAX_MEMORIES` (5000) are stored. Off by default.
+- `deploy/hf-space/`: a Hugging Face Space (Docker, free CPU) for the demo. The `docker` CI job builds that image from
+  the commit under test and uses it end to end (page, store, recall, forget, isolation, non-root user).
+- `TRUST_PROXY_HOPS`: rate-limit each visitor behind a proxy, using only the addresses the proxies appended.
+
 ## 0.3.0 - 2026-12-04
 
 ### Added

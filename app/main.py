@@ -1,15 +1,25 @@
-"""FastAPI app: chat with per-user long-term memory."""
+"""FastAPI app: chat with per-user long-term memory.
+
+Demo mode (DEMO=1) is for a public page: it serves a small client at /, refuses to start with an API_KEY (a public
+page cannot keep a secret), deletes memories older than DEMO_RETENTION_HOURS (default 24), and refuses new chat
+messages once DEMO_MAX_MEMORIES (default 5000) are stored. TRUST_PROXY_HOPS tells the rate limiter how many proxies
+sit in front of the app, so it limits each visitor and not the proxy's single address.
+"""
 
 from __future__ import annotations
 
 import os
 import secrets
-from typing import Optional
+import time
+from datetime import datetime, timedelta, timezone
+from typing import Callable, Optional
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from qdrant_client import QdrantClient
 
+from app.demo_page import PAGE as DEMO_PAGE
 from app.embeddings import embedder_from_name
 from app.extract import FactExtractor, extractor_from_name
 from app.llm import LLM, llm_from_env
@@ -20,6 +30,7 @@ from app.rerank import reranker_from_name
 USER_ID_PATTERN = r"^\S+$"
 RECALL_LIMIT = 5
 RECALL_THRESHOLD = 0.1
+DEMO_PRUNE_EVERY_SECONDS = 600  # in demo mode, old memories are deleted at most this often, on a request
 
 SYSTEM_PROMPT = (
     "You are a helpful assistant with long-term memory of the user. "
@@ -47,6 +58,23 @@ class ChatResponse(BaseModel):
     memories_used: list[MemoryOut]
     memories_stored: list[MemoryOut]
     memories_updated: list[MemoryOut]
+
+
+def _flag(name: str) -> bool:
+    return os.getenv(name, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def client_address(request: Request, trust_proxy_hops: int) -> str:
+    """The address to rate-limit by. With no trusted proxy it is the connection's address. Behind N trusted proxies
+    it is the Nth entry from the right of X-Forwarded-For: each proxy appends the address it received the request
+    from, so entries further left were written by the client and could be made up to dodge the limit."""
+    direct = request.client.host if request.client else "unknown"
+    if trust_proxy_hops <= 0:
+        return direct
+    forwarded = [a.strip() for a in request.headers.get("x-forwarded-for", "").split(",") if a.strip()]
+    if len(forwarded) < trust_proxy_hops:
+        return direct
+    return forwarded[-trust_proxy_hops]
 
 
 class StorageInUse(RuntimeError):
@@ -82,6 +110,9 @@ def create_app(
     llm: Optional[LLM] = None,
     api_key: Optional[str] = None,
     rate_limit_per_minute: Optional[int] = None,
+    demo: Optional[bool] = None,
+    trust_proxy_hops: Optional[int] = None,
+    clock: Callable[[], float] = time.monotonic,
 ) -> FastAPI:
     store = store or _default_store()
     llm = llm or llm_from_env("REPLY")
@@ -94,6 +125,26 @@ def create_app(
     if rate_limit_per_minute is None:
         rate_limit_per_minute = int(os.getenv("RATE_LIMIT_PER_MINUTE", "30"))
     limiter = RateLimiter(rate_limit_per_minute)
+    demo = _flag("DEMO") if demo is None else demo
+    if trust_proxy_hops is None:
+        trust_proxy_hops = int(os.getenv("TRUST_PROXY_HOPS", "0"))
+    if demo and api_key:
+        raise RuntimeError("DEMO=1 serves a public page, which cannot keep an API key secret: unset API_KEY.")
+    retention = timedelta(hours=float(os.getenv("DEMO_RETENTION_HOURS", "24")))
+    max_memories = int(os.getenv("DEMO_MAX_MEMORIES", "5000"))
+    last_prune = [None]  # monotonic time of the last clean-up; a list so the nested function can update it
+
+    def demo_limits() -> None:
+        """Demo mode only: delete memories past the retention time (at most every few minutes), then refuse a
+        new message if the store is full. Runs on requests, so a sleeping demo does no work."""
+        if not demo:
+            return
+        now = clock()
+        if last_prune[0] is None or now - last_prune[0] >= DEMO_PRUNE_EVERY_SECONDS:
+            store.delete_older_than(datetime.now(timezone.utc) - retention)
+            last_prune[0] = now
+        if store.count_all() >= max_memories:
+            raise HTTPException(status_code=503, detail="the demo is full; memories are cleared daily, try later")
 
     def require_api_key(x_api_key: Optional[str] = Header(default=None)) -> None:
         """If an API key is configured, every memory and chat route needs a matching X-API-Key."""
@@ -105,7 +156,7 @@ def create_app(
     def rate_limited(request: Request) -> None:
         """Applied after authentication, so only callers with a valid key (or any caller, if no
         key is configured) are counted. Clients are told apart by network address."""
-        client_id = request.client.host if request.client else "unknown"
+        client_id = client_address(request, trust_proxy_hops)
         wait = limiter.check(client_id)
         if wait is not None:
             raise HTTPException(
@@ -120,7 +171,12 @@ def create_app(
     def health() -> dict:
         return {"status": "ok"}
 
-    @app.post("/chat", response_model=ChatResponse, dependencies=[Depends(require_api_key), Depends(rate_limited)])
+    if demo:
+        @app.get("/", response_class=HTMLResponse, include_in_schema=False)
+        def demo_page() -> str:
+            return DEMO_PAGE
+
+    @app.post("/chat", response_model=ChatResponse, dependencies=[Depends(require_api_key), Depends(rate_limited), Depends(demo_limits)])
     def chat(req: ChatRequest) -> ChatResponse:
         # Recall first, so the answer uses what was known before this message.
         recalled = store.search(req.user_id, req.message, limit=RECALL_LIMIT, threshold=RECALL_THRESHOLD)

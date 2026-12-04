@@ -304,6 +304,42 @@ class MemoryStore:
         )
         return True
 
+    def count_all(self) -> int:
+        """How many memories the collection holds, across all users (for a public demo's size cap)."""
+        return self.client.count(collection_name=self.collection, exact=True).count
+
+    def delete_older_than(self, cutoff: datetime) -> int:
+        """Delete every memory, of any user, last written before `cutoff`. Returns how many were removed.
+
+        For a public demo's retention limit; it is the one method not scoped to a user. "Last written" is
+        `updated_at` if the memory was replaced, otherwise `created_at`. A timestamp that cannot be read is
+        treated as old, so nothing stays forever by accident.
+        """
+        if cutoff.tzinfo is None:
+            raise ValueError("cutoff must be timezone-aware")
+        old_ids, offset = [], None
+        while True:
+            points, offset = self.client.scroll(
+                collection_name=self.collection,
+                limit=256,
+                offset=offset,
+                with_payload=["created_at", "updated_at"],
+                with_vectors=False,
+            )
+            for point in points:
+                payload = point.payload or {}
+                try:
+                    written = datetime.fromisoformat(payload.get("updated_at") or payload.get("created_at") or "")
+                except ValueError:
+                    written = None
+                if written is None or written < cutoff:
+                    old_ids.append(point.id)
+            if offset is None:
+                break
+        if old_ids:
+            self.client.delete(collection_name=self.collection, points_selector=models.PointIdsList(points=old_ids))
+        return len(old_ids)
+
     def delete_all(self, user_id: str) -> int:
         """Delete every memory of one user. Returns how many were removed."""
         user_id = _validate_user_id(user_id)

@@ -89,6 +89,9 @@ in-memory mode and **loses everything on restart**.)
 | `RETRIEVAL` | Optional | `auto` (default): hybrid search (embedding + BM25 keywords) for a new collection, and dense for a collection created before hybrid existed (with a logged warning). `hybrid` requires keyword vectors and refuses to start on an old collection; `dense` is embedding search only. Hybrid raised LoCoMo recall@5 from 0.486 to 0.561, but search p50 went from 66 ms to 193 ms, and keyword scores use word statistics from the whole collection (see docs/DESIGN.md) |
 | `RERANKER` | Optional | `none` (default) or `minilm`: re-orders the top 50 by embedding with a cross-encoder (`[local]` extra, ~80 MB download). On LoCoMo it raised recall@5 from 0.486 to 0.655, but search p50 went from 90 ms to 611 ms on a laptop CPU, and it lost one case on each of the repo's own eval sets (see README) |
 | `RATE_LIMIT_PER_MINUTE` | Optional | Calls to `/chat` per client address per minute. Default 30, `0` disables |
+| `TRUST_PROXY_HOPS` | Behind a proxy | How many proxies in front of the app append to `X-Forwarded-For`. Default 0 (use the connection address). With N, the Nth address from the right is the client; addresses further left were written by the client and are ignored, so they cannot dodge the limit. Set it only to the real number of proxies |
+| `DEMO` | Public demo only | `1` serves a demo page at `/`, refuses to start if `API_KEY` is set (a public page cannot keep a secret), deletes old memories and caps the store. Never use it for real data |
+| `DEMO_RETENTION_HOURS`, `DEMO_MAX_MEMORIES` | With `DEMO=1` | Memories older than this are deleted (default 24 hours, checked at most every 10 minutes when a message arrives); once this many are stored, new messages get 503 (default 5000) |
 | `PORT` | Set by most hosts | Port the server listens on. Default 8000 |
 | `MCP_API_KEY` | For MCP over HTTP | Required by `python -m app.mcp_server --http`; clients send `Authorization: Bearer <key>`. The server exits without it |
 | `MCP_USER_ID` | Optional | Pins every MCP tool call to this one user; the caller's `user_id` is ignored |
@@ -124,6 +127,25 @@ Good if you do not want to manage a server.
 5. Run **one** instance. Memories live in Qdrant, so the app itself is stateless, but only if
    `QDRANT_URL` is set. Without it, every instance has its own empty in-memory store.
 6. Check pricing and free-tier limits on the provider's own pages before you rely on them.
+
+## Option C: the public demo on Hugging Face Spaces (free)
+
+A demo anyone can open, not a place for real data: no API key, an offline echo instead of a language model (so it
+costs nothing), the real embedding model and hybrid search, memories deleted after 24 hours and on every restart.
+The two files are in [`deploy/hf-space/`](deploy/hf-space); their image is built and used end to end by the `docker`
+CI job.
+
+1. Sign in at huggingface.co and choose **New Space**. Pick **Docker** (blank template) and the free **CPU basic**
+   hardware. Public visibility is what makes it a demo.
+2. Upload `deploy/hf-space/Dockerfile` and `deploy/hf-space/README.md` to the Space (*Files* → *Add file*). The README
+   header tells the Space to use Docker on port 7860.
+3. Wait for the build (the log is on the Space page); it installs the app from GitHub `main` and downloads the
+   embedding model into the image. To update the Space later, use *Factory rebuild*; to pin a version, change
+   `MEMORY_ASSISTANT_REF` to a tag or commit.
+4. Open the Space and try: "I live in Pune", "I live in Delhi", "Where do I live?", then *Forget me*.
+
+Limits: a free Space sleeps after about 48 hours with no visitors (the first request then waits for it to start), the
+CPU is shared, and memories do not survive a restart. Rate limiting assumes one proxy (`TRUST_PROXY_HOPS=1`).
 
 ## Operating it
 

@@ -73,9 +73,32 @@ jobs:
           curl -sf http://127.0.0.1:8000/health
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/memories/asha)" = "401"
           test "$(docker exec app id -u)" = "10001"
+      # The Hugging Face Space image installs the app from GitHub, so build it from this commit, then use the
+      # demo the way a visitor does: the page, store a fact, recall it, forget it.
+      - name: Build the public demo image (deploy/hf-space)
+        run: |
+          docker build -t memory-assistant-demo:ci \
+            --build-arg MEMORY_ASSISTANT_REF=${{ github.event.pull_request.head.sha || github.sha }} deploy/hf-space
+      - name: Run the public demo and use it
+        run: |
+          docker run -d --name demo -p 7860:7860 memory-assistant-demo:ci
+          for i in $(seq 1 60); do
+            curl -sf http://127.0.0.1:7860/health && break
+            sleep 2
+          done
+          curl -s http://127.0.0.1:7860/ | grep -q "do not enter personal information"
+          curl -sf -X POST http://127.0.0.1:7860/chat -H 'Content-Type: application/json' \
+            -d '{"user_id": "demo-ci", "message": "I live in Pune."}' > /dev/null
+          curl -sf -X POST http://127.0.0.1:7860/chat -H 'Content-Type: application/json' \
+            -d '{"user_id": "demo-ci", "message": "Where do I live?"}' | grep -q "User lives in Pune"
+          curl -sf http://127.0.0.1:7860/memories/demo-other | grep -qx '\[\]'
+          curl -sf -X DELETE http://127.0.0.1:7860/memories/demo-ci | grep -q '"deleted":1'
+          test "$(docker exec demo id -u)" = "1000"
       - name: Show logs if it failed
         if: failure()
-        run: docker logs app
+        run: |
+          docker logs app || true
+          docker logs demo || true
 
   # Runs the real docker-compose.yml: app + Qdrant server, a fact surviving an app restart,
   # auth, isolation, Qdrant not reachable from the host, and the non-root user.
