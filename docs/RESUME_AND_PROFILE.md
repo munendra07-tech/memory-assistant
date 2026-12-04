@@ -13,6 +13,10 @@ your own voice, and only keep a line you can explain. Do not add numbers that ar
 - Measured end-to-end answer accuracy with and without memory (`claude-haiku-5-5` answering, same model judging, two runs
   on a sample): LoCoMo 0.020-0.033 with no memory against 0.355-0.372 with memory and 0.449-0.457 with the reranker;
   LongMemEval-S 0.008-0.015 against 0.777-0.815 and 0.831-0.862. About $0.53 of API spend, with hard call and dollar caps.
+- Added **hybrid search** (embedding + BM25 keywords, fused by rank) under a decision rule written before measuring:
+  LoCoMo recall@5 **0.486 -> 0.561** and LongMemEval-S turn-level all@5 **0.613 -> 0.716**, with no case lost on the
+  repo's own eval sets, so it became the default; the costs (search about 3 times slower, keyword statistics shared
+  across users) are written down, and older installs keep working unchanged.
 - Measured an opt-in cross-encoder reranker and reported where it hurts: LoCoMo recall@5 0.486 -> 0.655 and
   LongMemEval turn-level all@5 0.613 -> 0.788, but lower on two small question types and about 1.7 times slower, so it
   ships off by default.
@@ -26,19 +30,21 @@ your own voice, and only keep a line you can explain. Do not add numbers that ar
 ## Profile / repo description (about 60 words)
 
 Per-user long-term memory for AI assistants. FastAPI and Qdrant behind a REST API and an MCP server that Claude
-Desktop can use. Measured on LoCoMo (recall@5 0.486, 0.655 with an opt-in reranker) and LongMemEval-S, with every
-claim linked to a raw result file, including the cases where the reranker is worse.
+Desktop can use. Hybrid search (embedding + keywords) by default: LoCoMo recall@5 0.561 (0.486 embedding only) and
+LongMemEval-S, with every claim linked to a raw result file, including the cases where something is worse.
 
 ## Two-minute interview story
 
 1. **Problem:** assistants forget between chats, and a shared memory store can leak one user's data to another.
 2. **Design:** one Qdrant point per memory, a user filter on every call, keyed facts replaced in place, near-duplicates
-   skipped at cosine 0.97 (see `docs/DESIGN.md`, 8 decisions).
+   skipped at cosine 0.97 (see `docs/DESIGN.md`, 9 decisions).
 3. **Evidence:** two public benchmarks with the authors' metrics, checked against their code; every number links to a
    file.
 4. **A surprise:** the reranker lifts multi-turn questions a lot, yet lowers the small preference and assistant
    categories, so it is opt-in. I report that rather than hiding it.
-5. **Limits I state myself:** the retrieval benchmarks are retrieval only; answer accuracy was measured on samples, twice,
+5. **A decision made by a rule, not a feeling:** before running hybrid search I wrote down when it would become the
+   default (better on both benchmarks, no own-set case lost). It passed, so it shipped, with its costs listed.
+6. **Limits I state myself:** the retrieval benchmarks are retrieval only; answer accuracy was measured on samples, twice,
    with the same model as judge and no human grading; run-to-run movement is up to about 4 points; small categories
    are noisy.
 

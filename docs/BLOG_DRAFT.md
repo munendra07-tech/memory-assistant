@@ -23,6 +23,15 @@ multi-session questions went from 0.438 to 0.678. But on the 30 preference quest
 on the 5 assistant questions from 1.000 to 0.800. It is also about 1.7 times slower overall. So it ships off by default,
 and the README shows both sides.
 
+## Keywords plus embeddings, decided by a rule written first
+An embedding finds paraphrases but can rank a memory about the same topic above the one with the exact name or date;
+keyword search (BM25) does the opposite. Before running anything I wrote down the rule: hybrid becomes the default only
+if it beats embedding search on both benchmarks and loses no case on my own sets. Neither list alone was much better
+(keywords tied embeddings on LoCoMo recall@5, 0.489 against 0.486), but fused by rank they gave 0.561, and LongMemEval
+turn-level all@5 went from 0.613 to 0.716. It passed, so it is the default now. The costs are written down too: search
+is about 3 times slower, and keyword statistics are computed across all users, so one user's scores depend slightly
+on everyone else's words (never their memories).
+
 ## Does the answer improve? Measured, twice
 I then had `claude-haiku-5-5` answer sampled questions three ways: with no memory, with the top 10 memories, and with the
 top 10 after the reranker. The same model judged each answer.
