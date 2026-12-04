@@ -1,6 +1,6 @@
 [project]
 name = "memory-assistant"
-version = "0.2.0"
+version = "0.3.0"
 description = "Per-user long-term memory for AI assistants on Qdrant: REST API, MCP server and an evaluation suite"
 readme = "README.md"
 license = { text = "MIT" }

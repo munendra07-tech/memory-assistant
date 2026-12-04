@@ -3,7 +3,7 @@
 All notable changes. Numbers are measured and tied to raw files in [`results/`](results) or to a command in the
 [README](README.md); where something was run once or by hand, it says so.
 
-## Unreleased
+## 0.3.0 - 2026-12-04
 
 ### Added
 - **Hybrid search** (embedding + BM25 keywords, fused by rank): LoCoMo recall@5 0.486 -> 0.561; LongMemEval-S turn-level
@@ -20,6 +20,8 @@ All notable changes. Numbers are measured and tied to raw files in [`results/`](
 ### Fixed
 - The LongMemEval eval crashed on Windows reading the dataset (the default text encoding there is not UTF-8); it now
   reads and writes UTF-8 explicitly.
+- `opentelemetry-api` is capped below 1.46: 1.46.0 made `get_logger()` keyword-only, and FastAPI 0.165.1 still calls it
+  positionally, so every request failed. The cap comes off once FastAPI is fixed.
 
 ## 0.2.0 - 2026-11-29
 
