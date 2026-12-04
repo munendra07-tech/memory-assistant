@@ -16,6 +16,9 @@ dependencies = [
     "uvicorn>=0.29",
     "qdrant-client>=1.10",
     "httpx>=0.27",
+    # opentelemetry-api 1.46.0 made get_logger() keyword-only, and FastAPI 0.165.1 still calls it positionally,
+    # so every request fails with a TypeError. Lift this cap once FastAPI ships a release that passes keywords.
+    "opentelemetry-api<1.46",
 ]
 
 [project.optional-dependencies]

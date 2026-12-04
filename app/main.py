@@ -72,7 +72,8 @@ def _default_store() -> MemoryStore:
     else:
         client = QdrantClient(":memory:")
     return MemoryStore(embedder_from_name(os.getenv("EMBEDDER", "hash")), client=client,
-                       reranker=reranker_from_name(os.getenv("RERANKER")))
+                       reranker=reranker_from_name(os.getenv("RERANKER")),
+                       retrieval=os.getenv("RETRIEVAL", "auto"))
 
 
 def create_app(

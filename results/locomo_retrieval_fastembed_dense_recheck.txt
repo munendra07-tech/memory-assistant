@@ -1,0 +1,14 @@
+LoCoMo retrieval, embedder=fastembed: 1536 questions, 5882 turns stored as 5871 memories (duplicates merged)
+
+| Category | Questions | recall@1 | recall@5 | recall@10 |
+|---|---|---|---|---|
+| 1 (multi-hop) | 282 | 0.075 | 0.280 | 0.387 |
+| 2 | 321 | 0.360 | 0.613 | 0.679 |
+| 3 | 92 | 0.091 | 0.262 | 0.318 |
+| 4 | 841 | 0.273 | 0.531 | 0.636 |
+| **all (1-4)** | 1536 | 0.244 | 0.486 | 0.580 |
+
+hit@k (at least one evidence turn in the top k): @1 0.279, @5 0.545, @10 0.648
+cross-user leaks: 0
+search latency per question: p50 66.2 ms, p95 78.2 ms
+evidence labels dropped as unparseable: 3; questions skipped for having none left: 4

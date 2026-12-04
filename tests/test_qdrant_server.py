@@ -79,3 +79,29 @@ def test_the_mcp_server_keeps_memory_in_qdrant_across_processes():
         assert await call("forget", {"user_id": user, "memory_id": stored["memory"]["id"]}) == {"deleted": True}
 
     asyncio.run(run())
+
+
+def test_hybrid_retrieval_on_a_real_server_stays_per_user():
+    from qdrant_client import QdrantClient
+
+    from app.embeddings import HashEmbedder
+    from app.memory import MemoryStore
+
+    collection = f"test_{uuid.uuid4().hex[:12]}"
+    store = MemoryStore(HashEmbedder(), client=QdrantClient(url=URL), collection=collection, retrieval="hybrid")
+    try:
+        store.add("asha", "I keep a bicycle in Pune.")
+        store.add("ravi", "I keep a bicycle in Delhi.")
+        for mode in ("sparse", "hybrid"):
+            assert [m.text for m in store.search("asha", "bicycle", mode=mode)] == ["I keep a bicycle in Pune."]
+        # A collection from before hybrid existed: the default keeps it on dense, explicit hybrid is refused.
+        dense = f"{collection}_dense"
+        MemoryStore(HashEmbedder(), client=QdrantClient(url=URL), collection=dense, retrieval="dense")
+        try:
+            assert MemoryStore(HashEmbedder(), client=QdrantClient(url=URL), collection=dense).retrieval == "dense"
+            with pytest.raises(ValueError, match="created for dense retrieval"):
+                MemoryStore(HashEmbedder(), client=QdrantClient(url=URL), collection=dense, retrieval="hybrid")
+        finally:
+            QdrantClient(url=URL).delete_collection(dense)
+    finally:
+        store.client.delete_collection(collection)

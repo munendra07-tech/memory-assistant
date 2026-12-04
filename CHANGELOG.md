@@ -3,6 +3,24 @@
 All notable changes. Numbers are measured and tied to raw files in [`results/`](results) or to a command in the
 [README](README.md); where something was run once or by hand, it says so.
 
+## Unreleased
+
+### Added
+- **Hybrid search** (embedding + BM25 keywords, fused by rank): LoCoMo recall@5 0.486 -> 0.561; LongMemEval-S turn-level
+  all@5 0.613 -> 0.716 and session-level all@5 0.857 -> 0.907; own eval sets unchanged (26/27, 23/24). One run each.
+- `RETRIEVAL` setting (`auto`, `hybrid`, `dense`); `--retrieval` on the LoCoMo and own-set evals, `--hybrid` on LongMemEval.
+- `--checkpoint` on the LongMemEval eval: each question is saved as it is scored, so a run of several hours resumes after
+  an interruption with the same report.
+
+### Changed
+- **Hybrid is now the default for new collections.** Search is slower (p50 66 -> 193 ms on a laptop CPU), and keyword
+  scores use word statistics from the whole collection (see docs/DESIGN.md). Existing collections keep dense search
+  and log a warning; set `RETRIEVAL=dense` to keep the old behaviour everywhere.
+
+### Fixed
+- The LongMemEval eval crashed on Windows reading the dataset (the default text encoding there is not UTF-8); it now
+  reads and writes UTF-8 explicitly.
+
 ## 0.2.0 - 2026-11-29
 
 ### Added

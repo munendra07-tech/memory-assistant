@@ -6,10 +6,19 @@ and write is filtered by `user_id`, so one user can never see or delete another 
 
 A memory added with a `key` is single-valued: adding another value for the same key replaces
 the old one in place (same id, original `created_at` kept, old text kept as `previous_text`).
+
+Retrieval is "hybrid" (the default for a new collection) or "dense" (embedding similarity only). A hybrid
+collection also stores a BM25 keyword vector for every memory (app/sparse.py); search() then takes the best
+HYBRID_CANDIDATES by embedding and by keywords, each filtered to the user, and merges the two lists with
+reciprocal rank fusion (RRF). The default, "auto", creates new collections as hybrid and keeps a collection
+created before hybrid existed (no keyword vectors) on dense, with a logged warning, so upgrading never breaks it.
+Qdrant computes the keyword IDF over the whole collection, so other users' word counts shift a user's
+keyword scores slightly; no other user's memory is ever returned. See docs/DESIGN.md.
 """
 
 from __future__ import annotations
 
+import logging
 import uuid
 import warnings
 from dataclasses import dataclass
@@ -18,10 +27,19 @@ from typing import Optional
 
 from qdrant_client import QdrantClient, models
 
+from app import sparse
 from app.embeddings import Embedder
+
+logger = logging.getLogger(__name__)
 
 MAX_TEXT_LENGTH = 2000
 MAX_KEY_LENGTH = 64
+
+DENSE, SPARSE, HYBRID = "dense", "sparse", "hybrid"  # search modes; SPARSE (keywords only) is for evaluation
+RETRIEVAL_MODES = (DENSE, SPARSE, HYBRID)
+AUTO = "auto"  # store default: hybrid for a new collection, dense for an existing one without keyword vectors
+SPARSE_VECTOR = "bm25"  # name of the keyword vector in a hybrid collection
+HYBRID_CANDIDATES = 50  # how many results each list contributes before fusion
 
 # Outcomes of MemoryStore.add().
 CREATED = "created"
@@ -76,7 +94,10 @@ class MemoryStore:
         collection: str = "memories",
         dedupe_threshold: float = 0.97,
         reranker=None,
+        retrieval: str = AUTO,
     ) -> None:
+        if retrieval not in (AUTO, DENSE, HYBRID):
+            raise ValueError(f"unknown retrieval {retrieval!r}; choose 'auto', 'hybrid' or 'dense'")
         self.embedder = embedder
         self.reranker = reranker  # optional app.rerank.Reranker; None = embedding order only
         self.client = client or QdrantClient(":memory:")
@@ -86,6 +107,10 @@ class MemoryStore:
             self.client.create_collection(
                 collection_name=collection,
                 vectors_config=models.VectorParams(size=embedder.dim, distance=models.Distance.COSINE),
+                sparse_vectors_config=(
+                    {SPARSE_VECTOR: models.SparseVectorParams(modifier=models.Modifier.IDF)}
+                    if retrieval != DENSE else None
+                ),
             )
             # The indexes speed up the per-user and per-key filters on a real Qdrant server.
             # Local (in-memory) mode ignores them and warns, so the warning is silenced here.
@@ -97,6 +122,24 @@ class MemoryStore:
                         field_name=field_name,
                         field_schema=models.PayloadSchemaType.KEYWORD,
                     )
+        # Whether this collection holds keyword vectors decides what add() writes, whatever `retrieval` says,
+        # so a hybrid collection opened in dense mode keeps every memory searchable by keywords later.
+        sparse_config = self.client.get_collection(collection).config.params.sparse_vectors or {}
+        self.has_keywords = SPARSE_VECTOR in sparse_config
+        if retrieval == HYBRID and not self.has_keywords:
+            raise ValueError(
+                f"collection {collection!r} was created for dense retrieval and has no keyword vectors, so "
+                "hybrid retrieval cannot use it. Use a new collection for hybrid, or set RETRIEVAL=dense."
+            )
+        if retrieval == AUTO:
+            retrieval = HYBRID if self.has_keywords else DENSE
+            if not self.has_keywords:
+                logger.warning(
+                    "collection %r has no keyword vectors (it was created before hybrid retrieval), so it keeps "
+                    "dense retrieval. To use hybrid, start a new collection; set RETRIEVAL=dense to hide this.",
+                    collection,
+                )
+        self.retrieval = retrieval
 
     @staticmethod
     def _to_memory(point) -> Memory:
@@ -110,6 +153,13 @@ class MemoryStore:
             previous_text=payload.get("previous_text"),
             updated_at=payload.get("updated_at"),
         )
+
+    def _vector(self, text: str, dense: list[float]):
+        """What to store for one memory: the embedding, plus the keyword vector in a hybrid collection."""
+        if not self.has_keywords:
+            return dense
+        indices, values = sparse.encode_document(text)
+        return {"": dense, SPARSE_VECTOR: models.SparseVector(indices=indices, values=values)}
 
     def _find_by_key(self, user_id: str, key: str):
         points, _ = self.client.scroll(
@@ -153,7 +203,7 @@ class MemoryStore:
                 }
                 self.client.upsert(
                     collection_name=self.collection,
-                    points=[models.PointStruct(id=existing.id, vector=vector, payload=payload)],
+                    points=[models.PointStruct(id=existing.id, vector=self._vector(text, vector), payload=payload)],
                 )
                 return Memory(id=str(existing.id), user_id=user_id, text=text, created_at=payload["created_at"],
                               previous_text=payload["previous_text"], updated_at=now), UPDATED
@@ -174,24 +224,50 @@ class MemoryStore:
             payload["key"] = key
         self.client.upsert(
             collection_name=self.collection,
-            points=[models.PointStruct(id=memory_id, vector=vector, payload=payload)],
+            points=[models.PointStruct(id=memory_id, vector=self._vector(text, vector), payload=payload)],
         )
         return Memory(id=memory_id, user_id=user_id, text=text, created_at=now), CREATED
 
-    def search(self, user_id: str, query: str, limit: int = 5, threshold: float = 0.0) -> list[Memory]:
+    def search(self, user_id: str, query: str, limit: int = 5, threshold: float = 0.0,
+               mode: Optional[str] = None) -> list[Memory]:
+        """The user's memories that best match the query, best first.
+
+        `threshold` applies to the embedding score only: in hybrid mode it filters the embedding list, while the
+        keyword list holds only memories that share at least one word with the query. `mode` overrides the
+        store's retrieval for this call (the benchmarks use it to score several modes on one index).
+        """
         user_id = _validate_user_id(user_id)
         if not isinstance(query, str) or not query.strip():
             raise ValueError("query must be a non-empty string")
         if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
             raise ValueError("limit must be a positive integer")
+        mode = mode or self.retrieval
+        if mode not in RETRIEVAL_MODES:
+            raise ValueError(f"unknown search mode {mode!r}; choose one of {', '.join(RETRIEVAL_MODES)}")
+        if mode != DENSE and not self.has_keywords:
+            raise ValueError(f"search mode {mode!r} needs a collection created with retrieval='hybrid'")
         fetch = max(limit, self.reranker.candidates) if self.reranker else limit
+        user = _user_filter(user_id)
+        if mode == DENSE:
+            request = dict(query=self.embedder.embed(query), query_filter=user, score_threshold=threshold)
+        else:
+            indices, values = sparse.encode_query(query)
+            keywords = models.SparseVector(indices=indices, values=values)
+            if mode == SPARSE:
+                request = dict(query=keywords, using=SPARSE_VECTOR, query_filter=user)
+            else:
+                each = max(fetch, HYBRID_CANDIDATES)
+                request = dict(
+                    prefetch=[
+                        # Both lists carry the user filter, so fusion only ever sees this user's memories.
+                        models.Prefetch(query=self.embedder.embed(query), filter=user, limit=each,
+                                        score_threshold=threshold),
+                        models.Prefetch(query=keywords, using=SPARSE_VECTOR, filter=user, limit=each),
+                    ],
+                    query=models.FusionQuery(fusion=models.Fusion.RRF),
+                )
         points = self.client.query_points(
-            collection_name=self.collection,
-            query=self.embedder.embed(query),
-            query_filter=_user_filter(user_id),
-            limit=fetch,
-            score_threshold=threshold,  # applies to the embedding score, before any reranking
-            with_payload=True,
+            collection_name=self.collection, limit=fetch, with_payload=True, **request
         ).points
         memories = [self._to_memory(p) for p in points]
         if self.reranker and len(memories) > 1:

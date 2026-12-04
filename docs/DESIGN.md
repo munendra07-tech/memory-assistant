@@ -20,6 +20,7 @@ REST /chat ──┐
 MCP stdio  ──┼──►  MemoryStore (app/memory.py)  ──►  Qdrant (in-memory, a folder, or a server)
 MCP HTTP   ──┘        │
                       ├─ Embedder (hash baseline | fastembed bge-small)
+                      ├─ BM25 keyword vectors (app/sparse.py; hybrid search, the default)
                       └─ optional Reranker (cross-encoder, off by default)
 ```
 
@@ -62,20 +63,33 @@ to 0.443). On this repo's own short-fact cases it is slightly worse (25/27 again
 and search is about 7 times slower on a laptop CPU (p50 611 ms against 90 ms). *Decision rule:* it fits long raw
 conversation logs, not a small set of extracted facts, so it is opt-in (`RERANKER=minilm`) and the trade-off is written down.
 
-**6. The MCP server makes no model calls.**
+**6. Hybrid search (embedding + BM25 keywords) is the default for new collections.**
+Each memory also gets a BM25 keyword vector; search takes the best 50 by embedding and the best 50 by keywords, both
+filtered to the user, and fuses them by rank (RRF). *Decision rule, set before measuring:* default only if it beats
+embedding-only recall@5 on both public benchmarks and loses no own-set case. *Evidence:* LoCoMo recall@5 0.486 ->
+0.561; LongMemEval-S turn-level all@5 0.613 -> 0.716 and session-level all@5 0.857 -> 0.907; own sets 26/27 and 23/24,
+the same per case. *Costs:* (a) search p50 66 -> 193 ms and p95 78 -> 617 ms on a laptop CPU; (b) Qdrant computes the
+keyword IDF over the whole collection, so other users' words shift a user's keyword scores slightly. No other user's
+memory is returned, since both lists are filtered, but scores are not fully independent of other users; a deployment
+that needs that should use one collection per tenant or `RETRIEVAL=dense`; (c) it is slightly worse on LongMemEval-S
+preference questions (turn all@5 0.667 -> 0.633, 30 questions). *Upgrade:* a collection created before this has no
+keyword vectors and cannot gain them in place, so the default ("auto") keeps it on dense and logs a warning, while an
+explicit `RETRIEVAL=hybrid` on it refuses to start with a message, rather than silently searching half the data.
+
+**7. The MCP server makes no model calls.**
 The calling assistant decides what to remember and passes the text in. *Why:* it needs no API key and costs nothing
 to run. In HTTP mode it refuses to start without `MCP_API_KEY`, compares the bearer token in constant time, and can
 pin every call to one user with `MCP_USER_ID` (the `user_id` argument is then ignored). *Cost:* the tool signature
 still requires `user_id`, and one shared key means anyone holding it is the pinned user.
 
-**7. Claude Desktop needs a Qdrant server, not a folder.**
+**8. Claude Desktop needs a Qdrant server, not a folder.**
 Found on a real Desktop (Windows, 2026-11-29): it started one copy of the server for chat, and its attempts to
 start more for other sessions failed because the on-disk folder (`QDRANT_PATH`) allows one process at a time.
 So the connect script defaults to a server (`--qdrant-url`), and a copy that finds the folder in use now exits with
 one line saying so. A related bug was found by a test: importing the web module built the app, which opened the
 store, so the MCP server opened the same folder twice in one process; `app` is now created on first lookup.
 
-**8. How the evaluations are run.**
+**9. How the evaluations are run.**
 Cases are written and committed before they are run (the 24 harder cases were), failures stay in the tables,
 matching is strict, model calls are capped and counted, and cost is computed from token counts. CI gates the offline
 baselines (17/27 and 12/24) so a regression cannot slip in quietly.
@@ -92,7 +106,10 @@ baselines (17/27 and 12/24) so a regression cannot slip in quietly.
   run 2; 5-6% of verdicts with memory flip between runs. LoCoMo category 2 stays at 0.17-0.22 even when the
   evidence is retrieved, so the reader's date reasoning, not retrieval, is the limit there. Memory made 3 LoCoMo
   answers wrong in run 1 and 5 in run 2. Refusal (LoCoMo category 5, LongMemEval abstention) is not tested.
-- Multi-hop questions are the weakest (recall@5 of 0.280 with bge-small; 0.416 with the reranker).
+- Multi-hop questions are the weakest (recall@5 of 0.280 with bge-small, 0.287 with hybrid; 0.416 with the
+  reranker, 0.420 with hybrid + reranker).
+- Hybrid keyword scores use word statistics from the whole collection, so they depend slightly on other users'
+  memories (decision 6).
 - Nothing is deployed. There is no TLS, no per-user keys and no MCP rate limit (see [DEPLOY.md](../DEPLOY.md)).
 - The Claude Desktop connection is confirmed by one manual run (Windows, Microsoft Store build, 2026-11-29): a
   fact stored in one chat was recalled in a new chat. It is not an automated test and has not been repeated on
@@ -114,6 +131,10 @@ baselines (17/27 and 12/24) so a regression cannot slip in quietly.
   it accumulates. The key comes from the extractor.
 - *Why is your best retrieval setting not the default?* The reranker helps long logs and hurts short facts on
   this repo's own sets, and is 7 times slower; I report both.
+- *Why make hybrid search the default when it is three times slower?* It met a rule written before the runs: better
+  recall@5 on both public benchmarks and no own-set case lost. 193 ms is still well under a model call, and
+  `RETRIEVAL=dense` turns it off. Its real cost is that keyword scores use collection-wide word statistics, which I
+  wrote down.
 - *Why are your LoCoMo numbers not comparable with papers?* The retrieval numbers measure whether the evidence
   turn is retrieved. The answer-accuracy runs do measure answers, but on a sample, twice, with the same model as
   judge, and without the adversarial questions, so it compares with and without memory here, not with papers.
