@@ -1,4 +1,5 @@
-# Memory Assistant public demo on Hugging Face Spaces (Docker SDK, free CPU basic hardware).
+# Memory Assistant public demo on Hugging Face Spaces (Docker SDK, CPU basic hardware; needs a PRO account,
+# see DEPLOY.md, Option D. The free host is Render: render.yaml and deploy/render/).
 #
 # Upload this file and README.md (the Space settings) to a new Docker Space. It installs the app from GitHub at
 # MEMORY_ASSISTANT_REF (main by default: rebuild the Space to pick up new commits; set a tag or commit to pin it),
