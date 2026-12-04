@@ -35,8 +35,8 @@ def load_cases(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
 
 
-def run_case(case: dict, extractor: FactExtractor, embedder, reranker=None) -> dict:
-    store = MemoryStore(embedder, reranker=reranker)
+def run_case(case: dict, extractor: FactExtractor, embedder, reranker=None, retrieval: str = "dense") -> dict:
+    store = MemoryStore(embedder, reranker=reranker, retrieval=retrieval)
     for turn in case["turns"]:
         for fact in extractor.extract(turn["message"]):
             store.add(turn["user_id"], fact.text, key=fact.key)
@@ -62,11 +62,11 @@ def run_case(case: dict, extractor: FactExtractor, embedder, reranker=None) -> d
 
 
 def run_all(extractor: FactExtractor | None = None, embedder=None, cases_path: Path | None = None,
-            reranker=None) -> list[dict]:
+            reranker=None, retrieval: str = "dense") -> list[dict]:
     extractor = extractor or extractor_from_name("rules")
     embedder = embedder or embedder_from_name("hash")
     cases = load_cases(cases_path or ROOT / "evals" / "cases.jsonl")
-    return [run_case(c, extractor, embedder, reranker) for c in cases]
+    return [run_case(c, extractor, embedder, reranker, retrieval) for c in cases]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -75,6 +75,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--min-pass", type=int, default=0, help="exit 1 if fewer cases pass (a regression gate for CI)")
     parser.add_argument("--extractor", choices=["rules", "llm"], default="rules")
     parser.add_argument("--reranker", choices=["none", "minilm"], default="none", help="second-stage reranking (app/rerank.py)")
+    parser.add_argument("--retrieval", choices=["dense", "hybrid"], default="dense",
+                        help="dense (embedding) or hybrid (embedding + BM25 keywords, fused by RRF)")
     parser.add_argument("--cases", type=Path, default=None, help="a different case file (default: evals/cases.jsonl)")
     parser.add_argument(
         "--max-llm-calls", type=int, default=60, help="hard cap on language-model calls (spend guard, --extractor llm)"
@@ -93,9 +95,10 @@ def main(argv: list[str] | None = None) -> int:
         budgeted = BudgetedLLM(llm_from_env("EXTRACTOR"), args.max_llm_calls)
         extractor = extractor_from_name("llm", budgeted)
 
-    print(f"embedder: {args.embedder}, extractor: {args.extractor}, reranker: {args.reranker}\n")
+    print(f"embedder: {args.embedder}, extractor: {args.extractor}, reranker: {args.reranker}, "
+          f"retrieval: {args.retrieval}\n")
     results = run_all(extractor=extractor, embedder=embedder_from_name(args.embedder), cases_path=cases_path,
-                      reranker=reranker_from_name(args.reranker))
+                      reranker=reranker_from_name(args.reranker), retrieval=args.retrieval)
     by_category: dict[str, list[bool]] = defaultdict(list)
     print(f"{'case':<24}{'category':<12}{'result':<8}details")
     for r in results:

@@ -22,6 +22,16 @@ With --reranker minilm the same pass also scores the opt-in second stage the app
 `candidates` (50) embedding results are re-ordered by a cross-encoder and everything below stays in embedding order,
 exactly as MemoryStore.search() does. Both orderings come from one embedding pass over identical candidates.
 
+With --hybrid the same pass also scores keyword search alone (BM25, app/sparse.py) and hybrid search (embedding and
+keyword lists fused by RRF, as MemoryStore does with retrieval="hybrid"), plus hybrid + reranker with --reranker.
+Every arm ranks the same stored documents, so the comparison is like for like.
+
+With --checkpoint FILE every scored question is appended to FILE (one JSON line each) as soon as it is done, and a
+rerun with the same FILE and settings skips the questions already there. A full hybrid + reranker run takes hours,
+so an interrupted run (sleep, a killed process) resumes instead of starting again. The report is the same either
+way, since the saved per-question metrics are exactly the numbers that would be recomputed; its run time is the
+sum of the per-question times, so it counts work done, not time spent waiting.
+
 It measures retrieval only: no language model reads the results or answers. Not comparable with
 answer-accuracy scores. nDCG here uses the authors' DCG definition (ranks 1 and 2 weighted equally).
 
@@ -37,6 +47,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import sys
 import time
 from collections import defaultdict
@@ -46,13 +57,15 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from app.embeddings import embedder_from_name  # noqa: E402
-from app.memory import MAX_TEXT_LENGTH, MemoryStore  # noqa: E402
+from app.memory import DENSE, HYBRID, MAX_TEXT_LENGTH, SPARSE, MemoryStore  # noqa: E402
 from app.rerank import reranker_from_name  # noqa: E402
 
 DEFAULT_DATA = ROOT / ".data" / "longmemeval" / "longmemeval_s_cleaned.json"
 SESSION_KS = (5, 10)
 TURN_KS = (5, 10, 50)
 USER = "q"  # each question has its own store, so one fixed user id is enough
+# Each ranking ("arm") and the prefix its metrics are stored under; "" keeps the original dense names.
+ARM_PREFIX = {"dense": "", "dense+rerank": "rr_", "sparse": "sp_", "hybrid": "hy_", "hybrid+rerank": "hyrr_"}
 
 
 # --- the authors' metrics (src/retrieval/eval_utils.py), without numpy --------------------------------------
@@ -138,7 +151,17 @@ def rerank_order(docs: list, query: str, ranking: list, reranker) -> list:
 
 def rank_documents(docs: list, query: str, embedder, reranker=None) -> tuple:
     """Index docs in a private store. Returns (embedding ranking, reranked ranking or None, truncated, empty)."""
-    store = MemoryStore(embedder)
+    rankings, truncated, empty = rank_arms(docs, query, embedder, reranker)
+    return rankings["dense"], rankings.get("dense+rerank"), truncated, empty
+
+
+def rank_arms(docs: list, query: str, embedder, reranker=None, hybrid: bool = False) -> tuple:
+    """Index docs once in a private store and rank them every way asked for.
+
+    Returns ({arm: ranking}, truncated, empty), where a ranking lists document positions, best first. Arms:
+    "dense" always, "sparse" and "hybrid" with `hybrid`, and "<arm>+rerank" for dense (and hybrid) with a reranker.
+    """
+    store = MemoryStore(embedder, retrieval=HYBRID if hybrid else DENSE)
     index_of: dict = {}
     truncated = empty = 0
     for i, (_, text) in enumerate(docs):
@@ -150,10 +173,14 @@ def rank_documents(docs: list, query: str, embedder, reranker=None) -> tuple:
             text = text[:MAX_TEXT_LENGTH]
         memory, _ = store.add(USER, text, key=f"d{i}")
         index_of[memory.id] = i
-    found = store.search(USER, query, limit=max(len(index_of), 1), threshold=-1.0)
-    ranking = [index_of[m.id] for m in found]
-    reranked = rerank_order(docs, query, ranking, reranker) if reranker else None
-    return ranking, reranked, truncated, empty
+    everything = max(len(index_of), 1)
+    rankings = {}
+    for mode in (DENSE, SPARSE, HYBRID) if hybrid else (DENSE,):
+        found = store.search(USER, query, limit=everything, threshold=-1.0, mode=mode)
+        rankings[mode] = [index_of[m.id] for m in found]
+        if reranker and mode != SPARSE:
+            rankings[f"{mode}+rerank"] = rerank_order(docs, query, rankings[mode], reranker)
+    return rankings, truncated, empty
 
 
 def _metrics(out: dict, arm: str, turn_rank: list, session_rank: list, turn_ids: list, session_ids: list) -> None:
@@ -169,30 +196,69 @@ def _metrics(out: dict, arm: str, turn_rank: list, session_rank: list, turn_ids:
         out[f"{arm}session_any@{k}"], out[f"{arm}session_all@{k}"], out[f"{arm}session_ndcg@{k}"] = a, b, c
 
 
-def score_question(entry: dict, embedder, reranker=None) -> dict:
+def score_question(entry: dict, embedder, reranker=None, hybrid: bool = False) -> dict:
     turns, sessions = build_corpora(entry)
     turn_ids = [d for d, _ in turns]
     session_ids = [d for d, _ in sessions]
-    turn_rank, turn_rr, trunc, empty = rank_documents(turns, entry["question"], embedder, reranker)
-    session_rank, session_rr, _, _ = rank_documents(sessions, entry["question"], embedder, reranker)
+    turn_ranks, trunc, empty = rank_arms(turns, entry["question"], embedder, reranker, hybrid)
+    session_ranks, _, _ = rank_arms(sessions, entry["question"], embedder, reranker, hybrid)
     out = {"truncated_turns": trunc, "empty_turns": empty, "metrics": {}}
-    _metrics(out["metrics"], "", turn_rank, session_rank, turn_ids, session_ids)
-    if reranker:
-        _metrics(out["metrics"], "rr_", turn_rr, session_rr, turn_ids, session_ids)
+    for arm, ranking in turn_ranks.items():
+        _metrics(out["metrics"], ARM_PREFIX[arm], ranking, session_ranks[arm], turn_ids, session_ids)
     return out
 
 
-def evaluate(entries: list, embedder, progress: bool = False, reranker=None) -> dict:
+def load_checkpoint(path: Path, settings: dict) -> dict:
+    """{question_id: saved result} from a checkpoint file; refuses one written with different settings."""
+    if not path.exists() or path.stat().st_size == 0:
+        return {}
+    lines = path.read_text(encoding="utf-8").splitlines()
+    header = json.loads(lines[0])
+    if header.get("settings") != settings:
+        raise ValueError(f"checkpoint {path} was written with settings {header.get('settings')}, not {settings}; "
+                         "use another file or delete it")
+    done = {}
+    for line in lines[1:]:
+        try:
+            saved = json.loads(line)
+        except json.JSONDecodeError:  # a line cut short when the run was killed mid-write: score it again
+            continue
+        done[saved["question_id"]] = saved
+    return done
+
+
+def _append(path: Path, record: dict) -> None:
+    with path.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(record) + "\n")
+        f.flush()
+        os.fsync(f.fileno())  # on disk now, so a killed process loses at most the question in progress
+
+
+def evaluate(entries: list, embedder, progress: bool = False, reranker=None, hybrid: bool = False,
+             checkpoint: Path | None = None, settings: dict | None = None) -> dict:
     by_type = defaultdict(lambda: defaultdict(list))
     skipped = defaultdict(int)
-    truncated = empty = scored = 0
+    truncated = empty = scored = resumed = 0
+    seconds = 0.0
     start = time.perf_counter()
+    done = load_checkpoint(checkpoint, settings) if checkpoint else {}
+    if checkpoint and not done:
+        checkpoint.write_text(json.dumps({"settings": settings}) + "\n", encoding="utf-8")
     for n, entry in enumerate(entries, 1):
         ok, reason = is_scored(entry)
         if not ok:
             skipped[reason] += 1
             continue
-        result = score_question(entry, embedder, reranker)
+        if entry["question_id"] in done:
+            result = done[entry["question_id"]]
+            resumed += 1
+        else:
+            began = time.perf_counter()
+            result = score_question(entry, embedder, reranker, hybrid)
+            result["seconds"] = time.perf_counter() - began
+            if checkpoint:
+                _append(checkpoint, {"question_id": entry["question_id"], **result})
+        seconds += result["seconds"]
         scored += 1
         truncated += result["truncated_turns"]
         empty += result["empty_turns"]
@@ -200,7 +266,8 @@ def evaluate(entries: list, embedder, progress: bool = False, reranker=None) -> 
             by_type[entry["question_type"]][name].append(value)
             by_type["all"][name].append(value)
         if progress and n % 20 == 0:
-            print(f"  {n}/{len(entries)} questions, {scored} scored, {time.perf_counter() - start:.0f}s", file=sys.stderr)
+            print(f"  {n}/{len(entries)} questions, {scored} scored ({resumed} from checkpoint), "
+                  f"{time.perf_counter() - start:.0f}s", file=sys.stderr, flush=True)
 
     def mean(xs):
         return sum(xs) / len(xs)
@@ -212,8 +279,13 @@ def evaluate(entries: list, embedder, progress: bool = False, reranker=None) -> 
         "empty_turns": empty,
         "count": {t: len(v["turn_any@5"]) for t, v in by_type.items()},
         "metrics": {t: {m: mean(v) for m, v in ms.items()} for t, ms in by_type.items()},
-        "seconds": time.perf_counter() - start,
+        "seconds": seconds,
+        "resumed": resumed,
     }
+
+
+ARM_TITLE = {"rr_": " + cross-encoder reranker on the top 50", "sp_": ", keyword search only (BM25)",
+             "hy_": ", hybrid (embedding + BM25, RRF)", "hyrr_": ", hybrid + cross-encoder reranker on the top 50"}
 
 
 def format_report(r: dict, embedder: str, arm: str = "") -> str:
@@ -231,7 +303,7 @@ def format_report(r: dict, embedder: str, arm: str = "") -> str:
     s_cols = [("any@5", "_any@5"), ("all@5", "_all@5"), ("any@10", "_any@10"), ("all@10", "_all@10"), ("nDCG@10", "_ndcg@10")]
     t_cols = [("any@5", "_any@5"), ("all@5", "_all@5"), ("any@10", "_any@10"), ("all@10", "_all@10"),
               ("any@50", "_any@50"), ("all@50", "_all@50")]
-    lines = [f"LongMemEval-S retrieval, embedder: {embedder}" + (" + cross-encoder reranker on the top 50" if arm else ""), "",
+    lines = [f"LongMemEval-S retrieval, embedder: {embedder}" + ARM_TITLE.get(arm, ""), "",
              f"scored questions: {r['scored']} | skipped: {r['skipped']}",
              f"documents cut to {MAX_TEXT_LENGTH} chars: {r['truncated_turns']} turns | blank turns not indexed: {r['empty_turns']}",
              f"run time: {r['seconds']:.0f} s", ""]
@@ -247,27 +319,35 @@ def main(argv=None) -> int:
     parser.add_argument("--embedder", choices=["hash", "fastembed"], default="hash")
     parser.add_argument("--reranker", choices=["none", "minilm"], default="none",
                         help="also score the opt-in cross-encoder second stage (same embedding pass)")
+    parser.add_argument("--hybrid", action="store_true",
+                        help="also score keyword search (BM25) and hybrid search (same documents, same pass)")
     parser.add_argument("--limit", type=int, default=0, help="only the first N questions (a quick trial)")
     parser.add_argument("--types", default="", help="comma-separated question types to include")
     parser.add_argument("--json", type=Path, default=None, help="also write the summary as JSON")
+    parser.add_argument("--checkpoint", type=Path, default=None,
+                        help="save each scored question here and skip the ones already saved (resume a long run)")
     args = parser.parse_args(argv)
 
     if not args.data.exists():
         print(f"dataset not found: {args.data}\nSee the download command at the top of this file.", file=sys.stderr)
         return 2
-    entries = json.loads(args.data.read_text())
+    entries = json.loads(args.data.read_text(encoding="utf-8"))
     if args.types:
         wanted = {t.strip() for t in args.types.split(",")}
         entries = [e for e in entries if e["question_type"] in wanted]
     if args.limit:
         entries = entries[: args.limit]
     reranker = reranker_from_name(args.reranker)
-    result = evaluate(entries, embedder_from_name(args.embedder), progress=True, reranker=reranker)
+    settings = {"embedder": args.embedder, "reranker": args.reranker, "hybrid": args.hybrid}
+    result = evaluate(entries, embedder_from_name(args.embedder), progress=True, reranker=reranker, hybrid=args.hybrid,
+                      checkpoint=args.checkpoint, settings=settings)
     print(format_report(result, args.embedder))
-    if reranker:
-        print("\n" + format_report(result, args.embedder, arm="rr_"))
+    present = {name.split("session")[0] for name in result["metrics"]["all"]}
+    for arm in ("rr_", "sp_", "hy_", "hyrr_"):
+        if arm in present:
+            print("\n" + format_report(result, args.embedder, arm=arm))
     if args.json:
-        args.json.write_text(json.dumps(result, indent=2))
+        args.json.write_text(json.dumps(result, indent=2), encoding="utf-8")
     return 0
 
 

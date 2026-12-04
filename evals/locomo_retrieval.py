@@ -21,6 +21,7 @@ The dataset is not in this repo (licence CC BY-NC 4.0). Download it once:
         https://raw.githubusercontent.com/snap-research/locomo/main/data/locomo10.json
     python evals/locomo_retrieval.py --embedder fastembed
     python evals/locomo_retrieval.py --embedder fastembed --reranker minilm   # second-stage reranking
+    python evals/locomo_retrieval.py --embedder fastembed --retrieval hybrid  # embedding + BM25 keywords, RRF
 """
 
 from __future__ import annotations
@@ -39,7 +40,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from app.embeddings import embedder_from_name  # noqa: E402
-from app.memory import MemoryStore  # noqa: E402
+from app.memory import DENSE, HYBRID, RETRIEVAL_MODES, MemoryStore  # noqa: E402
 from app.rerank import reranker_from_name  # noqa: E402
 
 DEFAULT_DATA = ROOT / ".data" / "locomo" / "locomo10.json"
@@ -84,7 +85,7 @@ def load_conversation(store: MemoryStore, sample: dict) -> dict:
     return owners
 
 
-def evaluate(samples: list, store: MemoryStore, ks=KS) -> dict:
+def evaluate(samples: list, store: MemoryStore, ks=KS, mode=None) -> dict:
     owners = {}
     for sample in samples:
         owners.update(load_conversation(store, sample))
@@ -104,7 +105,7 @@ def evaluate(samples: list, store: MemoryStore, ks=KS) -> dict:
                 skipped += 1
                 continue
             start = time.perf_counter()
-            results = store.search(user, qa["question"], limit=max(ks))
+            results = store.search(user, qa["question"], limit=max(ks), mode=mode)
             times_ms.append((time.perf_counter() - start) * 1000)
             leaks += sum(m.user_id != user for m in results)
             for k in ks:
@@ -156,6 +157,8 @@ def main(argv=None) -> int:
     parser.add_argument("--embedder", choices=["hash", "fastembed"], default="hash")
     parser.add_argument("--reranker", choices=["none", "minilm"], default="none",
                         help="re-order the top 50 by embedding with a cross-encoder before taking the top k")
+    parser.add_argument("--retrieval", choices=list(RETRIEVAL_MODES), default=DENSE,
+                        help="dense (embedding), sparse (BM25 keywords only) or hybrid (both, fused by RRF)")
     parser.add_argument("--qdrant-url", default=None,
                         help="run against a Qdrant server instead of in-process Qdrant. Uses a new, uniquely named "
                              "collection and deletes it afterwards, so existing memories are never touched")
@@ -170,13 +173,16 @@ def main(argv=None) -> int:
 
         client, collection = QdrantClient(url=args.qdrant_url), f"locomo_bench_{uuid.uuid4().hex[:8]}"
     store = MemoryStore(embedder_from_name(args.embedder), client=client, collection=collection,
-                        reranker=reranker_from_name(args.reranker))
+                        reranker=reranker_from_name(args.reranker),
+                        retrieval=DENSE if args.retrieval == DENSE else HYBRID)
     try:
-        result = evaluate(samples, store)
+        result = evaluate(samples, store, mode=args.retrieval)
     finally:
         if client is not None:
             client.delete_collection(collection)
-    label = args.embedder if args.reranker == "none" else f"{args.embedder}, reranker={args.reranker}"
+    label = args.embedder if args.retrieval == DENSE else f"{args.embedder}, retrieval={args.retrieval}"
+    if args.reranker != "none":
+        label += f", reranker={args.reranker}"
     if args.qdrant_url:
         label += ", Qdrant server"
     print(format_report(result, label))

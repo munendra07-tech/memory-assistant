@@ -103,3 +103,17 @@ def test_qdrant_url_uses_a_throwaway_collection_and_deletes_it(tmp_path, monkeyp
     assert len(client.deleted) == 1 and client.deleted[0].startswith("locomo_bench_")
     assert client.deleted[0] != "memories" and not client.collection_exists(client.deleted[0])
     assert "Qdrant server" in capsys.readouterr().out
+
+
+def test_keyword_and_hybrid_modes_score_and_never_leak():
+    samples = [
+        _sample("conv-a", [_turn("D1:1", "Ann", "I adopted a cat called Miso."),
+                           _turn("D1:2", "Bob", "My sister plays the violin.")],
+                [{"question": "What is Ann's cat called, Miso?", "evidence": ["D1:1"], "category": 4}]),
+        _sample("conv-b", [_turn("D1:1", "Cid", "My cat Miso is grey."),
+                           _turn("D1:2", "Dee", "I bake bread.")],
+                [{"question": "Who bakes bread?", "evidence": ["D1:2"], "category": 4}]),
+    ]
+    for mode in ("sparse", "hybrid"):
+        r = lr.evaluate(samples, MemoryStore(embedder_from_name("hash"), retrieval="hybrid"), ks=(1,), mode=mode)
+        assert r["leaks"] == 0 and r["recall"][1]["all"] == 1.0, mode

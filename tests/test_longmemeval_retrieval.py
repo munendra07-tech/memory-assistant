@@ -1,6 +1,8 @@
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "evals"))
 
 import longmemeval_retrieval as lm  # noqa: E402
@@ -174,3 +176,73 @@ def test_the_report_labels_the_reranked_arm():
     result = lm.evaluate([_entry_with_evidence("q1")], embedder_from_name("hash"), reranker=_KeywordReranker("x"))
     assert "reranker" in lm.format_report(result, "hash", arm="rr_")
     assert "reranker" not in lm.format_report(result, "hash")
+
+
+# --- keyword and hybrid arms (--hybrid) ------------------------------------------------------------------------
+
+def test_hybrid_adds_keyword_and_hybrid_arms_and_leaves_the_dense_arm_unchanged():
+    entry = _entry_with_evidence("q1")
+    plain = lm.evaluate([entry], embedder_from_name("hash"))["metrics"]["all"]
+    both = lm.evaluate([entry], embedder_from_name("hash"), hybrid=True)["metrics"]["all"]
+    assert {k: v for k, v in both.items() if k in plain} == plain          # dense metrics identical
+    assert both["sp_turn_any@5"] == 1.0 and both["hy_turn_any@5"] == 1.0    # "greyhound" is a shared keyword
+    assert not any(k.startswith(("rr_", "hyrr_")) for k in both)           # no reranker, no reranked arms
+
+
+def test_hybrid_with_a_reranker_scores_both_reranked_arms():
+    result = lm.evaluate([_entry_with_evidence("q1")], embedder_from_name("hash"),
+                         reranker=_KeywordReranker("greyhound"), hybrid=True)
+    m = result["metrics"]["all"]
+    assert m["rr_turn_all@5"] == 1.0 and m["hyrr_turn_all@5"] == 1.0
+    assert "keyword search only" in lm.format_report(result, "hash", arm="sp_")
+    assert "hybrid + cross-encoder" in lm.format_report(result, "hash", arm="hyrr_")
+
+
+def test_rank_documents_keeps_its_original_return_shape():
+    docs = [("d0", "bread"), ("d1", "greyhound Biscuit")]
+    ranking, reranked, truncated, empty = lm.rank_documents(docs, "greyhound", embedder_from_name("hash"))
+    assert ranking[0] == 1 and reranked is None and (truncated, empty) == (0, 0)
+
+
+# --- resuming a long run from a checkpoint ---------------------------------------------------------------------
+
+SETTINGS = {"embedder": "hash", "reranker": "none", "hybrid": True}
+
+
+def _three():
+    return [_entry_with_evidence("q1"), _entry_with_evidence("q2_abs"), _entry_with_evidence("q3")]
+
+
+def test_a_resumed_run_reports_exactly_what_an_uninterrupted_run_reports(tmp_path):
+    hash_embedder = embedder_from_name("hash")
+    whole = lm.evaluate(_three(), hash_embedder, hybrid=True)
+    ckpt = tmp_path / "run.jsonl"
+    lm.evaluate(_three()[:2], hash_embedder, hybrid=True, checkpoint=ckpt, settings=SETTINGS)  # "killed" after q2
+    resumed = lm.evaluate(_three(), hash_embedder, hybrid=True, checkpoint=ckpt, settings=SETTINGS)
+    assert resumed["resumed"] == 1 and resumed["scored"] == 2
+    assert resumed["metrics"] == whole["metrics"] and resumed["skipped"] == whole["skipped"]
+    assert len(ckpt.read_text(encoding="utf-8").splitlines()) == 3  # header + q1 + q3, nothing scored twice
+
+
+def test_saved_questions_are_not_scored_again(tmp_path, monkeypatch):
+    ckpt = tmp_path / "run.jsonl"
+    lm.evaluate(_three(), embedder_from_name("hash"), hybrid=True, checkpoint=ckpt, settings=SETTINGS)
+    monkeypatch.setattr(lm, "score_question", lambda *a, **k: pytest.fail("rescored a saved question"))
+    assert lm.evaluate(_three(), embedder_from_name("hash"), hybrid=True, checkpoint=ckpt,
+                       settings=SETTINGS)["resumed"] == 2
+
+
+def test_a_line_cut_short_by_a_kill_is_scored_again(tmp_path):
+    ckpt = tmp_path / "run.jsonl"
+    lm.evaluate(_three()[:1], embedder_from_name("hash"), hybrid=True, checkpoint=ckpt, settings=SETTINGS)
+    with ckpt.open("a", encoding="utf-8") as f:
+        f.write('{"question_id": "q3", "metr')  # what a process killed mid-write leaves behind
+    result = lm.evaluate(_three(), embedder_from_name("hash"), hybrid=True, checkpoint=ckpt, settings=SETTINGS)
+    assert result["resumed"] == 1 and result["scored"] == 2
+
+
+def test_a_checkpoint_from_other_settings_is_refused(tmp_path):
+    ckpt = tmp_path / "run.jsonl"
+    lm.evaluate(_three()[:1], embedder_from_name("hash"), hybrid=True, checkpoint=ckpt, settings=SETTINGS)
+    with pytest.raises(ValueError, match="written with settings"):
+        lm.evaluate(_three(), embedder_from_name("hash"), checkpoint=ckpt, settings={**SETTINGS, "hybrid": False})

@@ -19,6 +19,9 @@ Desktop can use it.
   real embedding model against 0.233 for the offline baseline, and **0.655** with the opt-in reranker.
 - **On a second public benchmark, LongMemEval-S (retrieval only, 419 scored questions):** the evidence session is among the
   top 10 for all of its evidence for **93.8%** of questions with a real embedding model, against 66.6% for the offline baseline.
+- **Hybrid search is the default:** embedding + BM25 keywords, fused by rank, raises LoCoMo recall@5 from 0.486 to
+  **0.561** and LongMemEval-S turn-level all@5 from 0.613 to **0.716**, with the same score on this repo's own sets; search
+  is about 3 times slower (p50 193 ms against 66 ms on a laptop).
 - **Memory makes the model answer correctly:** with `claude-haiku-5-5` answering and judging, LoCoMo accuracy goes
   from **2.0%** with no memory to **37.2%** with the top 10 memories (**44.9%** with the reranker), and LongMemEval-S
   from **1.5%** to **81.5%** (**86.2%**), on 392 and 130 sampled questions. A second run of the same setup measured
@@ -29,7 +32,7 @@ Desktop can use it.
   before the feature existed).
 - **Works in a real assistant:** in Claude Desktop, a fact stored in one chat was recalled in a brand-new chat
   (one manual run, Windows).
-- **Checked on every push:** 231 tests, Python 3.10 and 3.12, a real Qdrant server, the Docker image and the full
+- **Checked on every push:** 268 tests, Python 3.10 and 3.12, a real Qdrant server, the Docker image and the full
   compose stack.
 
 **Honest limits:** the two eval sets are small and synthetic (51 cases), the answer accuracy is two runs on a
@@ -72,9 +75,10 @@ pip install -e ".[dev]" && python examples/demo.py     # offline: no key, no ser
 | On a public benchmark (LoCoMo, ACL 2024), the right turn comes back | Evidence recall@5 over 1,536 questions: **0.233 hash baseline vs 0.486 bge-small-en-v1.5** (recall@10 0.310 vs 0.580); search p50 **9.9 ms** on a Qdrant server; an opt-in cross-encoder reranker lifts recall@5 to **0.655**, at 611 ms p50 per search; **0 cross-user leaks** with 10 users; retrieval only, not an answer-accuracy score ([details](#public-benchmark-locomo-retrieval)) |
 | On a second public benchmark (LongMemEval-S, ICLR 2025), the evidence comes back | 419 scored questions, the authors' own protocol and metrics (checked against their code, 0 mismatches in 30,000 comparisons): session-level recall_all@10 **0.938 vs 0.666** for the offline baseline, turn-level **0.780 vs 0.489**; the weakest are multi-turn questions (turn-level all@5 0.438 multi-session, 0.528 temporal); retrieval only, and the replace-a-fact feature is not exercised ([details](#public-benchmark-longmemeval-retrieval)) |
 | With memory, the model answers correctly; without it, it cannot | `claude-haiku-5-5` answering, the same model judging, top 10 memories from bge-small: LoCoMo (392 questions) **0.020 none -> 0.372 memory -> 0.449 reranked**, LongMemEval-S (130) **0.015 -> 0.815 -> 0.862**; 3,132 calls, **$0.257** for the two full runs; memory made 3 LoCoMo answers wrong and 141 right; LoCoMo category 2 stays at 0.19-0.20 even when the evidence is retrieved; a second run measured 0.355 / 0.457 and 0.777 / 0.831; a sample, no human grading ([details](#answer-accuracy-with-and-without-memory-locomo-and-longmemeval-s-claude-haiku-5-5)) |
+| Hybrid search (embedding + BM25 keywords) beats embedding search on both benchmarks | LoCoMo recall@5 **0.486 -> 0.561**; LongMemEval-S turn-level all@5 **0.613 -> 0.716**, session-level all@5 0.857 -> 0.907; own sets unchanged (26/27, 23/24); search p50 66 -> 193 ms; slightly lower on 30 preference questions ([details](#hybrid-search-embedding--bm25-keywords-now-the-default-for-new-collections)) |
 | It works against a real Qdrant server, in a container | Image builds, runs as non-root, memory survives an app restart (2026-11-27, [DEPLOY.md](DEPLOY.md)) |
 | Guarded when exposed | `X-API-Key` on the REST API (the compose file refuses to start without it), bearer key on MCP-over-HTTP (the server refuses to start without it), rate limiting on `/chat` |
-| 231 tests, checked on every push | 229 pass locally; the other 2 need a real Qdrant server and run in CI. CI runs them on Python 3.10 and 3.12, runs the store and MCP server against a real Qdrant server (`qdrant/qdrant:v1.20.0`), builds the Docker image and checks it, runs the real compose stack end to end (a fact survives an app restart), and fails if the eval score drops |
+| 268 tests, checked on every push | 265 pass locally; the other 3 need a real Qdrant server and run in CI. CI runs them on Python 3.10 and 3.12, runs the store and MCP server against a real Qdrant server (`qdrant/qdrant:v1.20.0`), builds the Docker image and checks it, runs the real compose stack end to end (a fact survives an app restart), and fails if the eval score drops |
 
 What is **not** verified yet is just as visible: the real Claude API has been called only by the eval's fact
 extractor, the chat reply path and the answer-accuracy eval (where the same model is also the judge, and no human
@@ -88,7 +92,7 @@ Why it is built this way, with the trade-offs and what is not done: [docs/DESIGN
 
 ```
 POST /chat {user_id, message}
-   1. recall   embed the message, search this user's memories in Qdrant        (app/memory.py)
+   1. recall   search this user's memories by embedding + keywords             (app/memory.py)
    2. answer   give the recalled facts to the language model as context        (app/llm.py)
    3. remember extract new facts from the message; store new ones, replace changed ones,
                skip repeats                                                    (app/extract.py)
@@ -101,6 +105,8 @@ POST /chat {user_id, message}
   old text kept as `previous_text`. Multi-valued facts (likes, possessions) have no key and
   accumulate. Both extractors assign keys; the LLM extractor may only use a fixed list of keys
   (with a real model it assigned `lives_in` and `works_as` and left likes and possessions keyless).
+- **Hybrid search:** each memory is found by meaning (embedding) and by exact words (BM25); the two
+  ranked lists, each filtered to the user, are merged by rank. `RETRIEVAL=dense` uses the embedding only.
 - **Duplicate control:** a keyless fact whose embedding is almost identical (cosine >= 0.97) to an
   existing one is not stored twice.
 - **Abuse limits:** `/chat` is rate limited per client address (`RATE_LIMIT_PER_MINUTE`, default 30)
@@ -509,6 +515,71 @@ bge-small run exactly (every cell identical), so the comparison is like for like
 - **Cost:** about 4 more seconds per question on CPU (50 candidates scored per question), which is why it stays off by
   default. One run per setting; retrieval only, as above.
 
+### Hybrid search: embedding + BM25 keywords (now the default for new collections)
+
+A new collection stores two vectors per memory: the embedding, and a BM25 keyword vector (`app/sparse.py`: the term
+frequency part is computed in the app, Qdrant applies the IDF). `search()` takes the best 50 by embedding and the best
+50 by keywords, **each filtered to the user**, and merges the two lists with reciprocal rank fusion (RRF), which uses
+only the ranks, so the two kinds of score never need to be put on one scale. `RETRIEVAL=dense` keeps embedding search
+only. A collection created by an earlier version has no keyword vectors; it keeps working in dense mode and the server
+logs one warning saying how to switch.
+
+Why: an embedding finds paraphrases but can rank a memory that shares the topic above the one that shares the exact
+name, date or place; keywords do the opposite. The rule set before measuring: make it the default only if it beats
+embedding-only recall@5 on **both** public benchmarks and loses no case on this repo's own eval sets. It met all three.
+
+**LoCoMo** (1,536 questions, bge-small, in-process Qdrant, laptop CPU; the first three rows were run within half an
+hour of each other on 2026-11-30, and hybrid + reranker on 2026-12-04; raw:
+[dense re-check](results/locomo_retrieval_fastembed_dense_recheck.txt), [keywords](results/locomo_retrieval_fastembed_sparse.txt),
+[hybrid](results/locomo_retrieval_fastembed_hybrid.txt), [hybrid + reranker](results/locomo_retrieval_fastembed_hybrid_minilm.txt)):
+
+| LoCoMo, bge-small | recall@1 | recall@5 | recall@10 | multi-hop recall@5 | search p50 / p95 |
+|---|---|---|---|---|---|
+| embedding only | 0.244 | 0.486 | 0.580 | 0.280 | 66 / 78 ms |
+| keywords only (BM25) | 0.279 | 0.489 | 0.569 | 0.195 | 81 / 119 ms |
+| **hybrid** | **0.285** | **0.561** | **0.649** | **0.287** | 193 / 617 ms |
+| hybrid + reranker | 0.464 | 0.678 | 0.740 | 0.420 | 1,026 / 2,133 ms |
+
+For comparison, embedding + reranker measured 0.443 / 0.655 / 0.710 (multi-hop 0.416) and p50 611 ms on 2026-11-29.
+With the reranker on, hybrid search takes about a second per search on a laptop CPU.
+
+**LongMemEval-S** (419 scored questions, all five rankings scored in one pass over the same stored documents; the
+embedding-only and embedding + reranker rows reproduced the earlier runs exactly; raw:
+[results/longmemeval_retrieval_fastembed_hybrid_minilm.txt](results/longmemeval_retrieval_fastembed_hybrid_minilm.txt)):
+
+| LongMemEval-S, bge-small | Session any@5 | Session all@5 | Session all@10 | Turn any@5 | Turn all@5 | Turn all@10 | Turn all@50 |
+|---|---|---|---|---|---|---|---|
+| embedding only | 0.952 | 0.857 | 0.938 | 0.876 | 0.613 | 0.780 | 0.955 |
+| keywords only (BM25) | 0.955 | 0.845 | 0.914 | 0.874 | 0.649 | 0.773 | 0.885 |
+| **hybrid** | **0.981** | **0.907** | **0.962** | **0.916** | **0.716** | **0.838** | **0.981** |
+| embedding + reranker | 0.971 | 0.933 | 0.974 | 0.947 | 0.788 | 0.864 | 0.955 |
+| hybrid + reranker | 0.971 | 0.933 | 0.974 | 0.955 | 0.797 | 0.883 | 0.981 |
+
+**This repo's own eval sets:** 26/27 and 23/24 with hybrid, the same per case as embedding only
+([raw](results/evals_cases_fastembed_hybrid.txt), [raw](results/evals_cases_extra_fastembed_hybrid.txt)).
+
+How to read this:
+- **Neither list alone is much better; together they are.** Keywords alone tie the embedding on LoCoMo recall@5
+  (0.489 against 0.486) but are far worse on multi-hop (0.195 against 0.280); fused, recall@5 is 0.561. On
+  LongMemEval-S, turn-level all@5 goes from 0.613 to 0.716.
+- **It raises the ceiling the reranker could not.** Turn-level all@50 on LongMemEval-S goes from 0.955 to 0.981: the
+  reranker only re-orders the first stage's 50 candidates, and hybrid puts more of the evidence into those 50.
+- **Not better everywhere.** On LongMemEval-S single-session-preference (30 questions) turn-level all@5 fell from 0.667
+  to 0.633 and any@5 from 0.800 to 0.767; session level rose. On LoCoMo multi-hop, recall@10 fell from 0.387 to 0.375
+  while recall@5 rose slightly.
+- **With the reranker on, hybrid adds little:** LongMemEval-S session level is identical and turn all@5 is 0.797
+  against 0.788; LoCoMo recall@5 is 0.678 against 0.655.
+- **Cost: slower search.** Two queries and a fusion instead of one: p50 193 ms against 66 ms, p95 617 ms against 78 ms
+  on a laptop CPU with in-process Qdrant (one run each). Storage grows by one small sparse vector per memory.
+- **Cost: keyword scores depend slightly on other users.** Qdrant computes the IDF (how rare a word is) over the whole
+  collection, so the words in other users' memories shift a user's keyword scores. No other user's memory is ever
+  returned (both lists are filtered, 0 leaks on LoCoMo, tested through the API, MCP and a real Qdrant server), but
+  someone who could run many searches and watch the scores could in principle learn whether a rare word is common in
+  the collection. See [DESIGN.md](docs/DESIGN.md#decisions-and-their-costs).
+- One run per setting; retrieval only, as above. Reproduce: `python evals/locomo_retrieval.py --embedder fastembed
+  --retrieval hybrid` and `python evals/longmemeval_retrieval.py --embedder fastembed --hybrid --reranker minilm
+  --checkpoint run.jsonl` (the checkpoint lets a run that takes hours resume after an interruption).
+
 ### Answer accuracy with and without memory (LoCoMo and LongMemEval-S, `claude-haiku-5-5`)
 
 The retrieval runs above show the evidence comes back. This run checks whether a model then **answers correctly**.
@@ -640,6 +711,7 @@ LongMemEval-S [summary](results/answer_accuracy_haiku55_longmemeval_run2.txt), [
 - [x] Measure retrieval on a public benchmark (LoCoMo, 2026-11-29; see Evaluation).
 - [x] Run the chat reply path against the real Claude API, end to end (2026-11-29: 26/27 and 23/24, 0 leaks).
 - [x] Opt-in reranker, measured both ways: +0.169 recall@5 on LoCoMo, -1 case on each own eval set.
+- [x] Hybrid search (embedding + BM25, RRF), measured on both benchmarks and made the default for new collections.
 - [x] Confirm the MCP server inside Claude Desktop (2026-11-29, Windows Store build, Qdrant server: a fact stored in one chat was recalled in a new chat; one manual run).
 - [x] Measure answer accuracy with and without memory on LoCoMo and LongMemEval-S (2026-11-29, `claude-haiku-5-5`, two runs on a sample).
 - [ ] Deploy and add the live URL here.

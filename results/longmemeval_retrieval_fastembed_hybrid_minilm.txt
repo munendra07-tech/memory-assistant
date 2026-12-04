@@ -1,0 +1,214 @@
+LongMemEval-S retrieval, embedder: fastembed
+
+scored questions: 419 | skipped: {'abstention': 30, 'no user-side evidence': 51}
+documents cut to 2000 chars: 684 turns | blank turns not indexed: 7
+run time: 70625 s
+
+### Session-level (one document per session)
+
+| Question type | Questions | any@5 | all@5 | any@10 | all@10 | nDCG@10 |
+|---|---|---|---|---|---|---|
+| knowledge-update | 72 | 0.986 | 0.944 | 0.986 | 0.972 | 0.922 |
+| multi-session | 121 | 0.983 | 0.802 | 1.000 | 0.917 | 0.872 |
+| single-session-assistant | 5 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
+| single-session-preference | 30 | 0.867 | 0.867 | 0.900 | 0.900 | 0.850 |
+| single-session-user | 64 | 0.953 | 0.953 | 0.984 | 0.984 | 0.926 |
+| temporal-reasoning | 127 | 0.921 | 0.803 | 0.961 | 0.921 | 0.850 |
+| **all** | 419 | 0.952 | 0.857 | 0.976 | 0.938 | 0.882 |
+
+### Turn-level (one document per user turn)
+
+| Question type | Questions | any@5 | all@5 | any@10 | all@10 | any@50 | all@50 |
+|---|---|---|---|---|---|---|---|
+| knowledge-update | 72 | 0.972 | 0.736 | 0.986 | 0.972 | 1.000 | 1.000 |
+| multi-session | 121 | 0.901 | 0.438 | 0.942 | 0.653 | 1.000 | 0.901 |
+| single-session-assistant | 5 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
+| single-session-preference | 30 | 0.800 | 0.667 | 0.900 | 0.767 | 0.967 | 0.967 |
+| single-session-user | 64 | 0.922 | 0.922 | 0.953 | 0.953 | 0.984 | 0.984 |
+| temporal-reasoning | 127 | 0.787 | 0.528 | 0.866 | 0.701 | 0.976 | 0.961 |
+| **all** | 419 | 0.876 | 0.613 | 0.926 | 0.780 | 0.988 | 0.955 |
+
+### Turn-level results scored per session (authors' turn2session)
+
+| Question type | Questions | any@5 | all@5 | any@10 | all@10 | nDCG@10 |
+|---|---|---|---|---|---|---|
+| knowledge-update | 72 | 0.986 | 0.917 | 1.000 | 0.986 | 0.730 |
+| multi-session | 121 | 0.942 | 0.603 | 0.975 | 0.835 | 0.658 |
+| single-session-assistant | 5 | 1.000 | 1.000 | 1.000 | 1.000 | 0.826 |
+| single-session-preference | 30 | 0.867 | 0.867 | 0.967 | 0.967 | 0.701 |
+| single-session-user | 64 | 0.969 | 0.969 | 0.969 | 0.969 | 0.849 |
+| temporal-reasoning | 127 | 0.850 | 0.677 | 0.929 | 0.835 | 0.621 |
+| **all** | 419 | 0.921 | 0.759 | 0.964 | 0.893 | 0.694 |
+
+
+LongMemEval-S retrieval, embedder: fastembed + cross-encoder reranker on the top 50
+
+scored questions: 419 | skipped: {'abstention': 30, 'no user-side evidence': 51}
+documents cut to 2000 chars: 684 turns | blank turns not indexed: 7
+run time: 70625 s
+
+### Session-level (one document per session)
+
+| Question type | Questions | any@5 | all@5 | any@10 | all@10 | nDCG@10 |
+|---|---|---|---|---|---|---|
+| knowledge-update | 72 | 1.000 | 1.000 | 1.000 | 1.000 | 0.989 |
+| multi-session | 121 | 1.000 | 0.926 | 1.000 | 0.975 | 0.962 |
+| single-session-assistant | 5 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
+| single-session-preference | 30 | 0.833 | 0.833 | 0.933 | 0.933 | 0.844 |
+| single-session-user | 64 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
+| temporal-reasoning | 127 | 0.945 | 0.890 | 0.969 | 0.953 | 0.913 |
+| **all** | 419 | 0.971 | 0.933 | 0.986 | 0.974 | 0.950 |
+
+### Turn-level (one document per user turn)
+
+| Question type | Questions | any@5 | all@5 | any@10 | all@10 | any@50 | all@50 |
+|---|---|---|---|---|---|---|---|
+| knowledge-update | 72 | 1.000 | 0.958 | 1.000 | 1.000 | 1.000 | 1.000 |
+| multi-session | 121 | 0.975 | 0.678 | 1.000 | 0.785 | 1.000 | 0.901 |
+| single-session-assistant | 5 | 0.800 | 0.800 | 0.800 | 0.800 | 1.000 | 1.000 |
+| single-session-preference | 30 | 0.767 | 0.600 | 0.867 | 0.800 | 0.967 | 0.967 |
+| single-session-user | 64 | 0.984 | 0.984 | 0.984 | 0.984 | 0.984 | 0.984 |
+| temporal-reasoning | 127 | 0.921 | 0.740 | 0.937 | 0.819 | 0.976 | 0.961 |
+| **all** | 419 | 0.947 | 0.788 | 0.967 | 0.864 | 0.988 | 0.955 |
+
+### Turn-level results scored per session (authors' turn2session)
+
+| Question type | Questions | any@5 | all@5 | any@10 | all@10 | nDCG@10 |
+|---|---|---|---|---|---|---|
+| knowledge-update | 72 | 1.000 | 1.000 | 1.000 | 1.000 | 0.896 |
+| multi-session | 121 | 1.000 | 0.736 | 1.000 | 0.884 | 0.814 |
+| single-session-assistant | 5 | 0.800 | 0.800 | 1.000 | 1.000 | 0.731 |
+| single-session-preference | 30 | 0.800 | 0.800 | 0.933 | 0.933 | 0.650 |
+| single-session-user | 64 | 0.984 | 0.984 | 0.984 | 0.984 | 0.961 |
+| temporal-reasoning | 127 | 0.937 | 0.803 | 0.961 | 0.898 | 0.790 |
+| **all** | 419 | 0.962 | 0.845 | 0.981 | 0.928 | 0.831 |
+
+
+LongMemEval-S retrieval, embedder: fastembed, keyword search only (BM25)
+
+scored questions: 419 | skipped: {'abstention': 30, 'no user-side evidence': 51}
+documents cut to 2000 chars: 684 turns | blank turns not indexed: 7
+run time: 70625 s
+
+### Session-level (one document per session)
+
+| Question type | Questions | any@5 | all@5 | any@10 | all@10 | nDCG@10 |
+|---|---|---|---|---|---|---|
+| knowledge-update | 72 | 1.000 | 0.972 | 1.000 | 0.986 | 0.962 |
+| multi-session | 121 | 0.983 | 0.736 | 0.992 | 0.835 | 0.841 |
+| single-session-assistant | 5 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
+| single-session-preference | 30 | 0.800 | 0.800 | 0.833 | 0.833 | 0.731 |
+| single-session-user | 64 | 1.000 | 1.000 | 1.000 | 1.000 | 0.985 |
+| temporal-reasoning | 127 | 0.913 | 0.803 | 0.945 | 0.921 | 0.841 |
+| **all** | 419 | 0.955 | 0.845 | 0.969 | 0.914 | 0.878 |
+
+### Turn-level (one document per user turn)
+
+| Question type | Questions | any@5 | all@5 | any@10 | all@10 | any@50 | all@50 |
+|---|---|---|---|---|---|---|---|
+| knowledge-update | 72 | 0.986 | 0.819 | 1.000 | 0.931 | 1.000 | 0.972 |
+| multi-session | 121 | 0.876 | 0.430 | 0.909 | 0.612 | 0.983 | 0.785 |
+| single-session-assistant | 5 | 0.800 | 0.800 | 0.800 | 0.800 | 1.000 | 1.000 |
+| single-session-preference | 30 | 0.600 | 0.467 | 0.733 | 0.633 | 0.867 | 0.833 |
+| single-session-user | 64 | 0.938 | 0.938 | 0.969 | 0.969 | 0.969 | 0.969 |
+| temporal-reasoning | 127 | 0.843 | 0.654 | 0.874 | 0.772 | 0.937 | 0.898 |
+| **all** | 419 | 0.874 | 0.649 | 0.909 | 0.773 | 0.962 | 0.885 |
+
+### Turn-level results scored per session (authors' turn2session)
+
+| Question type | Questions | any@5 | all@5 | any@10 | all@10 | nDCG@10 |
+|---|---|---|---|---|---|---|
+| knowledge-update | 72 | 1.000 | 0.875 | 1.000 | 0.944 | 0.800 |
+| multi-session | 121 | 0.884 | 0.496 | 0.942 | 0.653 | 0.633 |
+| single-session-assistant | 5 | 0.800 | 0.800 | 0.800 | 0.800 | 0.686 |
+| single-session-preference | 30 | 0.667 | 0.667 | 0.767 | 0.767 | 0.537 |
+| single-session-user | 64 | 0.953 | 0.953 | 0.969 | 0.969 | 0.921 |
+| temporal-reasoning | 127 | 0.850 | 0.701 | 0.882 | 0.795 | 0.699 |
+| **all** | 419 | 0.888 | 0.709 | 0.924 | 0.804 | 0.719 |
+
+
+LongMemEval-S retrieval, embedder: fastembed, hybrid (embedding + BM25, RRF)
+
+scored questions: 419 | skipped: {'abstention': 30, 'no user-side evidence': 51}
+documents cut to 2000 chars: 684 turns | blank turns not indexed: 7
+run time: 70625 s
+
+### Session-level (one document per session)
+
+| Question type | Questions | any@5 | all@5 | any@10 | all@10 | nDCG@10 |
+|---|---|---|---|---|---|---|
+| knowledge-update | 72 | 1.000 | 1.000 | 1.000 | 1.000 | 0.963 |
+| multi-session | 121 | 1.000 | 0.826 | 1.000 | 0.942 | 0.904 |
+| single-session-assistant | 5 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
+| single-session-preference | 30 | 0.933 | 0.933 | 0.967 | 0.967 | 0.890 |
+| single-session-user | 64 | 1.000 | 1.000 | 1.000 | 1.000 | 0.994 |
+| temporal-reasoning | 127 | 0.953 | 0.874 | 0.961 | 0.937 | 0.881 |
+| **all** | 419 | 0.981 | 0.907 | 0.986 | 0.962 | 0.921 |
+
+### Turn-level (one document per user turn)
+
+| Question type | Questions | any@5 | all@5 | any@10 | all@10 | any@50 | all@50 |
+|---|---|---|---|---|---|---|---|
+| knowledge-update | 72 | 0.986 | 0.903 | 1.000 | 1.000 | 1.000 | 1.000 |
+| multi-session | 121 | 0.917 | 0.512 | 0.975 | 0.702 | 1.000 | 0.950 |
+| single-session-assistant | 5 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
+| single-session-preference | 30 | 0.767 | 0.633 | 0.900 | 0.767 | 1.000 | 1.000 |
+| single-session-user | 64 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
+| temporal-reasoning | 127 | 0.866 | 0.669 | 0.913 | 0.803 | 0.984 | 0.984 |
+| **all** | 419 | 0.916 | 0.716 | 0.959 | 0.838 | 0.995 | 0.981 |
+
+### Turn-level results scored per session (authors' turn2session)
+
+| Question type | Questions | any@5 | all@5 | any@10 | all@10 | nDCG@10 |
+|---|---|---|---|---|---|---|
+| knowledge-update | 72 | 1.000 | 0.972 | 1.000 | 1.000 | 0.795 |
+| multi-session | 121 | 0.959 | 0.603 | 0.992 | 0.818 | 0.692 |
+| single-session-assistant | 5 | 1.000 | 1.000 | 1.000 | 1.000 | 0.786 |
+| single-session-preference | 30 | 0.867 | 0.867 | 0.967 | 0.967 | 0.715 |
+| single-session-user | 64 | 1.000 | 1.000 | 1.000 | 1.000 | 0.942 |
+| temporal-reasoning | 127 | 0.890 | 0.780 | 0.937 | 0.858 | 0.708 |
+| **all** | 419 | 0.945 | 0.804 | 0.976 | 0.902 | 0.756 |
+
+
+LongMemEval-S retrieval, embedder: fastembed, hybrid + cross-encoder reranker on the top 50
+
+scored questions: 419 | skipped: {'abstention': 30, 'no user-side evidence': 51}
+documents cut to 2000 chars: 684 turns | blank turns not indexed: 7
+run time: 70625 s
+
+### Session-level (one document per session)
+
+| Question type | Questions | any@5 | all@5 | any@10 | all@10 | nDCG@10 |
+|---|---|---|---|---|---|---|
+| knowledge-update | 72 | 1.000 | 1.000 | 1.000 | 1.000 | 0.989 |
+| multi-session | 121 | 1.000 | 0.926 | 1.000 | 0.975 | 0.962 |
+| single-session-assistant | 5 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
+| single-session-preference | 30 | 0.833 | 0.833 | 0.933 | 0.933 | 0.844 |
+| single-session-user | 64 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
+| temporal-reasoning | 127 | 0.945 | 0.890 | 0.969 | 0.953 | 0.913 |
+| **all** | 419 | 0.971 | 0.933 | 0.986 | 0.974 | 0.950 |
+
+### Turn-level (one document per user turn)
+
+| Question type | Questions | any@5 | all@5 | any@10 | all@10 | any@50 | all@50 |
+|---|---|---|---|---|---|---|---|
+| knowledge-update | 72 | 1.000 | 0.958 | 1.000 | 1.000 | 1.000 | 1.000 |
+| multi-session | 121 | 0.983 | 0.702 | 1.000 | 0.826 | 1.000 | 0.950 |
+| single-session-assistant | 5 | 0.800 | 0.800 | 0.800 | 0.800 | 1.000 | 1.000 |
+| single-session-preference | 30 | 0.767 | 0.600 | 0.833 | 0.767 | 1.000 | 1.000 |
+| single-session-user | 64 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
+| temporal-reasoning | 127 | 0.929 | 0.740 | 0.945 | 0.843 | 0.984 | 0.984 |
+| **all** | 419 | 0.955 | 0.797 | 0.969 | 0.883 | 0.995 | 0.981 |
+
+### Turn-level results scored per session (authors' turn2session)
+
+| Question type | Questions | any@5 | all@5 | any@10 | all@10 | nDCG@10 |
+|---|---|---|---|---|---|---|
+| knowledge-update | 72 | 1.000 | 1.000 | 1.000 | 1.000 | 0.897 |
+| multi-session | 121 | 0.992 | 0.752 | 1.000 | 0.917 | 0.824 |
+| single-session-assistant | 5 | 0.800 | 0.800 | 1.000 | 1.000 | 0.732 |
+| single-session-preference | 30 | 0.800 | 0.800 | 0.933 | 0.933 | 0.644 |
+| single-session-user | 64 | 1.000 | 1.000 | 1.000 | 1.000 | 0.976 |
+| temporal-reasoning | 127 | 0.945 | 0.827 | 0.961 | 0.913 | 0.799 |
+| **all** | 419 | 0.964 | 0.859 | 0.983 | 0.945 | 0.838 |
+

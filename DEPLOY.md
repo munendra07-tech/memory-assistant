@@ -86,6 +86,7 @@ in-memory mode and **loses everything on restart**.)
 | `EXTRACTOR` | Optional | `rules` (default) or `llm`, which needs a real model |
 | `EXTRACTOR_LLM_MODEL`, `REPLY_LLM_MODEL` | Optional | A separate model for fact extraction / chat replies (also `*_LLM_EFFORT`, `*_LLM_MAX_TOKENS`). Fall back to `LLM_MODEL` |
 | `EMBEDDER` | Optional | `hash` (default, offline baseline) or `fastembed` (needs the `[local]` extra) |
+| `RETRIEVAL` | Optional | `auto` (default): hybrid search (embedding + BM25 keywords) for a new collection, and dense for a collection created before hybrid existed (with a logged warning). `hybrid` requires keyword vectors and refuses to start on an old collection; `dense` is embedding search only. Hybrid raised LoCoMo recall@5 from 0.486 to 0.561, but search p50 went from 66 ms to 193 ms, and keyword scores use word statistics from the whole collection (see docs/DESIGN.md) |
 | `RERANKER` | Optional | `none` (default) or `minilm`: re-orders the top 50 by embedding with a cross-encoder (`[local]` extra, ~80 MB download). On LoCoMo it raised recall@5 from 0.486 to 0.655, but search p50 went from 90 ms to 611 ms on a laptop CPU, and it lost one case on each of the repo's own eval sets (see README) |
 | `RATE_LIMIT_PER_MINUTE` | Optional | Calls to `/chat` per client address per minute. Default 30, `0` disables |
 | `PORT` | Set by most hosts | Port the server listens on. Default 8000 |
