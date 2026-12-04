@@ -1,0 +1,11 @@
+# Render Blueprint for the public demo (DEPLOY.md, Option C). Render reads this file when you choose
+# New -> Blueprint and pick this repository. Demo mode only: never put real data or an API key here.
+services:
+  - type: web
+    name: memory-assistant-demo
+    runtime: docker
+    plan: free
+    dockerfilePath: ./deploy/render/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true

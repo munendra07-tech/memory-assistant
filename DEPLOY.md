@@ -128,24 +128,35 @@ Good if you do not want to manage a server.
    `QDRANT_URL` is set. Without it, every instance has its own empty in-memory store.
 6. Check pricing and free-tier limits on the provider's own pages before you rely on them.
 
-## Option C: the public demo on Hugging Face Spaces (free)
+## Option C: the public demo on Render (free plan)
 
 A demo anyone can open, not a place for real data: no API key, an offline echo instead of a language model (so it
-costs nothing), the real embedding model and hybrid search, memories deleted after 24 hours and on every restart.
-The two files are in [`deploy/hf-space/`](deploy/hf-space); their image is built and used end to end by the `docker`
-CI job.
+costs nothing to run), the real embedding model and hybrid search, memories deleted after 24 hours and whenever the
+service restarts or sleeps. [`render.yaml`](render.yaml) describes the service and
+[`deploy/render/Dockerfile`](deploy/render/Dockerfile) builds it from this repository; the `docker` CI job builds that
+image and uses it end to end with [`scripts/demo_smoke.sh`](scripts/demo_smoke.sh). Measured on a laptop, the demo
+uses about 280 MB of memory at peak, within the free plan's 512 MB.
 
-1. Sign in at huggingface.co and choose **New Space**. Pick **Docker** (blank template) and the free **CPU basic**
-   hardware. Public visibility is what makes it a demo.
-2. Upload `deploy/hf-space/Dockerfile` and `deploy/hf-space/README.md` to the Space (*Files* → *Add file*). The README
-   header tells the Space to use Docker on port 7860.
-3. Wait for the build (the log is on the Space page); it installs the app from GitHub `main` and downloads the
-   embedding model into the image. To update the Space later, use *Factory rebuild*; to pin a version, change
-   `MEMORY_ASSISTANT_REF` to a tag or commit.
-4. Open the Space and try: "I live in Pune", "I live in Delhi", "Where do I live?", then *Forget me*.
+1. Create a Render account and connect your GitHub account in your browser.
+2. In Render choose **New** → **Blueprint**, pick this repository, and confirm. Render reads `render.yaml` and builds
+   the image (the embedding model is downloaded during the build).
+3. When the service shows *Live*, open its `onrender.com` URL and try: "I live in Pune", "I live in Delhi", "Where do I
+   live?", then *Forget me*. `bash scripts/demo_smoke.sh https://<your-service>.onrender.com` checks the same from a
+   terminal.
+4. Every push to `main` redeploys it (`autoDeploy` in `render.yaml`).
 
-Limits: a free Space sleeps after about 48 hours with no visitors (the first request then waits for it to start), the
-CPU is shared, and memories do not survive a restart. Rate limiting assumes one proxy (`TRUST_PROXY_HOPS=1`).
+Limits: a free service sleeps after about 15 minutes without visitors, and the next visitor waits about a minute for it
+to start; memories do not survive that. It runs on a small share of a CPU, so search is slower than on a laptop. Rate
+limiting assumes one proxy in front of the app (`TRUST_PROXY_HOPS=1`): if Render adds more, every visitor shares one
+limit (stricter, never looser). Check the free plan's current terms on Render's own pages.
+
+## Option D: the same demo on Hugging Face Spaces (needs PRO)
+
+As of 2026-12-04 Hugging Face asks for a PRO subscription to run Docker Spaces, even on CPU basic hardware (found
+when creating one on a free account returned 402 Payment Required). With PRO, create a Docker Space and upload
+[`deploy/hf-space/Dockerfile`](deploy/hf-space/Dockerfile) and [`deploy/hf-space/README.md`](deploy/hf-space/README.md);
+the image installs the app from GitHub at `MEMORY_ASSISTANT_REF` (`main` by default). The `docker` CI job builds and
+uses this image too. A Space sleeps after about 48 hours without visitors.
 
 ## Operating it
 
