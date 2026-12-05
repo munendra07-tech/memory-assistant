@@ -173,3 +173,17 @@ def test_visitors_behind_the_same_proxy_get_separate_limits():
                                   headers={"X-Forwarded-For": ip}).status_code
     assert send("1.1.1.1") == 200 and send("2.2.2.2") == 200   # different visitors, same proxy
     assert send("1.1.1.1") == 429                              # the same visitor again
+
+
+# --- the temporary client-address diagnostic -----------------------------------------------------------------------
+
+def test_the_client_address_diagnostic_is_off_by_default():
+    assert _demo()[0].get("/debug/client").status_code == 404
+
+
+def test_the_client_address_diagnostic_shows_only_the_callers_own_request(monkeypatch):
+    monkeypatch.setenv("SHOW_CLIENT_ADDRESS", "1")
+    client, _ = _demo(trust_proxy_hops=1)
+    body = client.get("/debug/client", headers={"X-Forwarded-For": "9.9.9.9, 1.2.3.4"}).json()
+    assert body["headers"] == {"x-forwarded-for": "9.9.9.9, 1.2.3.4"}
+    assert body["rate_limit_key"] == "1.2.3.4" and body["trust_proxy_hops"] == 1
