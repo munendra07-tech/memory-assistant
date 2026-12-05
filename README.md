@@ -11,6 +11,8 @@ well it all works. Use it as a REST service or plug it into Claude Desktop and o
 after 24 hours; replies come from an offline echo, so it shows the memory, not a language model; on the free plan the
 first visit after a quiet spell can take about a minute to wake it).
 
+![The live demo: store two facts, recall one in a new chat, replace a fact that changed, forget everything](docs/media/demo.gif)
+
 ## At a glance
 
 **What it does:** stores short facts about each user, finds the relevant ones later, replaces a fact when it
