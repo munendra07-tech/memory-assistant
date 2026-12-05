@@ -4,6 +4,10 @@
 # Demo mode on (see DEPLOY.md, Option C): a page at /, no API key, an offline echo instead of a language model,
 # memories deleted after 24 hours. The real embedding model is downloaded at build time, so the first visitor
 # after a deploy does not wait for it. Measured on a laptop: about 280 MB of memory at peak, within a 512 MB plan.
+#
+# TRUST_PROXY_HOPS=3, measured on the live service (2026-12-05): Render's X-Forwarded-For reads
+# "<anything the client sent>, <client>, <Cloudflare edge>, <Render load balancer>", so the client is the third
+# address from the right, and addresses a visitor makes up sit further left where they are ignored.
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -13,7 +17,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PORT=8000 \
     DEMO=1 \
     EMBEDDER=fastembed \
-    TRUST_PROXY_HOPS=1 \
+    TRUST_PROXY_HOPS=3 \
     DEMO_RETENTION_HOURS=24 \
     DEMO_MAX_MEMORIES=5000 \
     RATE_LIMIT_PER_MINUTE=30

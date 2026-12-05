@@ -10,7 +10,7 @@ services:
     healthCheckPath: /health
     autoDeploy: true
     envVars:
-      # Temporary: shows each caller their own forwarded headers at /debug/client, to set TRUST_PROXY_HOPS
-      # correctly for Render's proxies. Remove once that is done.
+      # Off; set to 1 for a moment to see /debug/client if Render's proxies change (DEPLOY.md, Option C).
+      # Kept explicit because removing a variable from this file may not remove it from the service.
       - key: SHOW_CLIENT_ADDRESS
-        value: "1"
+        value: "0"
