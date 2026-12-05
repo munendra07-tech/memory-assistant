@@ -7,6 +7,10 @@ keeps their memories separate from everyone else's, updates facts when they chan
 well it all works. Use it as a REST service or plug it into Claude Desktop and other agents over
 [MCP](https://modelcontextprotocol.io). Built on [Qdrant](https://qdrant.tech/).
 
+**Try it live: [memory-assistant-demo.onrender.com](https://memory-assistant-demo.onrender.com)** (a public demo: do not enter personal information; memories are deleted
+after 24 hours; replies come from an offline echo, so it shows the memory, not a language model; on the free plan the
+first visit after a quiet spell can take about a minute to wake it).
+
 ## At a glance
 
 **What it does:** stores short facts about each user, finds the relevant ones later, replaces a fact when it
@@ -32,11 +36,12 @@ Desktop can use it.
   before the feature existed).
 - **Works in a real assistant:** in Claude Desktop, a fact stored in one chat was recalled in a brand-new chat
   (one manual run, Windows).
-- **Checked on every push:** 268 tests, Python 3.10 and 3.12, a real Qdrant server, the Docker image and the full
+- **Checked on every push:** 288 tests, Python 3.10 and 3.12, a real Qdrant server, the Docker image and the full
   compose stack.
 
 **Honest limits:** the two eval sets are small and synthetic (51 cases), the answer accuracy is two runs on a
-sample with the same model as judge and is not comparable with published scores, and nothing is deployed. Reasons and trade-offs:
+sample with the same model as judge and is not comparable with published scores, and the only deployment is a public
+demo with an offline echo instead of a language model. Reasons and trade-offs:
 [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Try it in 30 seconds
@@ -76,14 +81,16 @@ pip install -e ".[dev]" && python examples/demo.py     # offline: no key, no ser
 | On a second public benchmark (LongMemEval-S, ICLR 2025), the evidence comes back | 419 scored questions, the authors' own protocol and metrics (checked against their code, 0 mismatches in 30,000 comparisons): session-level recall_all@10 **0.938 vs 0.666** for the offline baseline, turn-level **0.780 vs 0.489**; the weakest are multi-turn questions (turn-level all@5 0.438 multi-session, 0.528 temporal); retrieval only, and the replace-a-fact feature is not exercised ([details](#public-benchmark-longmemeval-retrieval)) |
 | With memory, the model answers correctly; without it, it cannot | `claude-haiku-5-5` answering, the same model judging, top 10 memories from bge-small: LoCoMo (392 questions) **0.020 none -> 0.372 memory -> 0.449 reranked**, LongMemEval-S (130) **0.015 -> 0.815 -> 0.862**; 3,132 calls, **$0.257** for the two full runs; memory made 3 LoCoMo answers wrong and 141 right; LoCoMo category 2 stays at 0.19-0.20 even when the evidence is retrieved; a second run measured 0.355 / 0.457 and 0.777 / 0.831; a sample, no human grading ([details](#answer-accuracy-with-and-without-memory-locomo-and-longmemeval-s-claude-haiku-5-5)) |
 | Hybrid search (embedding + BM25 keywords) beats embedding search on both benchmarks | LoCoMo recall@5 **0.486 -> 0.561**; LongMemEval-S turn-level all@5 **0.613 -> 0.716**, session-level all@5 0.857 -> 0.907; own sets unchanged (26/27, 23/24); search p50 66 -> 193 ms; slightly lower on 30 preference questions ([details](#hybrid-search-embedding--bm25-keywords-now-the-default-for-new-collections)) |
+| Anyone can try it | Live public demo at [memory-assistant-demo.onrender.com](https://memory-assistant-demo.onrender.com) on Render's free plan: the smoke test (page, store, recall, another visitor sees nothing, forget) passed against it on 2026-12-05, a message took 0.7-1.1 s, and the rate limit held at 30 per minute per visitor even with forged `X-Forwarded-For` headers ([DEPLOY.md](DEPLOY.md#option-c-the-public-demo-on-render-free-plan)) |
 | It works against a real Qdrant server, in a container | Image builds, runs as non-root, memory survives an app restart (2026-11-27, [DEPLOY.md](DEPLOY.md)) |
 | Guarded when exposed | `X-API-Key` on the REST API (the compose file refuses to start without it), bearer key on MCP-over-HTTP (the server refuses to start without it), rate limiting on `/chat` |
-| 268 tests, checked on every push | 265 pass locally; the other 3 need a real Qdrant server and run in CI. CI runs them on Python 3.10 and 3.12, runs the store and MCP server against a real Qdrant server (`qdrant/qdrant:v1.20.0`), builds the Docker image and checks it, runs the real compose stack end to end (a fact survives an app restart), and fails if the eval score drops |
+| 288 tests, checked on every push | 285 pass locally; the other 3 need a real Qdrant server and run in CI. CI runs them on Python 3.10 and 3.12, runs the store and MCP server against a real Qdrant server (`qdrant/qdrant:v1.20.0`), builds the Docker image and checks it, runs the real compose stack end to end (a fact survives an app restart), and fails if the eval score drops |
 
 What is **not** verified yet is just as visible: the real Claude API has been called only by the eval's fact
 extractor, the chat reply path and the answer-accuracy eval (where the same model is also the judge, and no human
 graded the answers); the Claude Desktop connection is confirmed by one manual run on one machine
-(a fact stored in one chat was recalled in a new chat); and there is no public deployment. See
+(a fact stored in one chat was recalled in a new chat); and the only deployment is the public demo, with no language
+model, no persistence and no MCP. See
 [DEPLOY.md](DEPLOY.md) for the full verified / not-verified table.
 
 Why it is built this way, with the trade-offs and what is not done: [docs/DESIGN.md](docs/DESIGN.md).
@@ -714,4 +721,4 @@ LongMemEval-S [summary](results/answer_accuracy_haiku55_longmemeval_run2.txt), [
 - [x] Hybrid search (embedding + BM25, RRF), measured on both benchmarks and made the default for new collections.
 - [x] Confirm the MCP server inside Claude Desktop (2026-11-29, Windows Store build, Qdrant server: a fact stored in one chat was recalled in a new chat; one manual run).
 - [x] Measure answer accuracy with and without memory on LoCoMo and LongMemEval-S (2026-11-29, `claude-haiku-5-5`, two runs on a sample).
-- [ ] Deploy and add the live URL here.
+- [x] Deploy a public demo: [memory-assistant-demo.onrender.com](https://memory-assistant-demo.onrender.com) (2026-12-05, Render free plan, demo mode).
