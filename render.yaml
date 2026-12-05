@@ -9,3 +9,8 @@ services:
     dockerContext: .
     healthCheckPath: /health
     autoDeploy: true
+    envVars:
+      # Temporary: shows each caller their own forwarded headers at /debug/client, to set TRUST_PROXY_HOPS
+      # correctly for Render's proxies. Remove once that is done.
+      - key: SHOW_CLIENT_ADDRESS
+        value: "1"

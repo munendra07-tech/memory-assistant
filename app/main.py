@@ -176,6 +176,20 @@ def create_app(
         def demo_page() -> str:
             return DEMO_PAGE
 
+    if _flag("SHOW_CLIENT_ADDRESS"):
+        # Temporary diagnostic for setting TRUST_PROXY_HOPS on a new host: shows a caller only what their own
+        # request looked like when it reached the app. Off unless SHOW_CLIENT_ADDRESS=1.
+        @app.get("/debug/client", include_in_schema=False)
+        def debug_client(request: Request) -> dict:
+            names = ("x-forwarded-for", "x-real-ip", "true-client-ip", "cf-connecting-ip", "x-envoy-external-address",
+                     "forwarded")
+            return {
+                "connection": request.client.host if request.client else None,
+                "headers": {n: request.headers.get(n) for n in names if request.headers.get(n) is not None},
+                "trust_proxy_hops": trust_proxy_hops,
+                "rate_limit_key": client_address(request, trust_proxy_hops),
+            }
+
     @app.post("/chat", response_model=ChatResponse, dependencies=[Depends(require_api_key), Depends(rate_limited), Depends(demo_limits)])
     def chat(req: ChatRequest) -> ChatResponse:
         # Recall first, so the answer uses what was known before this message.
