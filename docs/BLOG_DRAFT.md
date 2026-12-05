@@ -2,6 +2,10 @@
 
 Draft for you to rewrite in your own voice. Every number is in `results/` or the README; keep only what you can explain.
 
+![The live demo: store two facts, recall one in a new chat, replace a fact that changed, forget everything](media/demo.gif)
+
+Try it: https://memory-assistant-demo.onrender.com (a public demo; replies are an offline echo, so it shows the memory, not a language model).
+
 ## The problem
 Assistants forget between chats, and a shared memory store can show one user another's data. Memory Assistant is a small
 service (FastAPI, Qdrant, an MCP server for Claude Desktop) that stores short facts per user, finds them by meaning,
@@ -46,8 +50,15 @@ overall, but on LongMemEval preference questions it tied memory in run 1 (0.600 
 against 0.520), and 5 to 6% of verdicts flip between runs. LoCoMo category 2 stays low (0.17 to 0.22) even when the
 evidence is retrieved. All of it cost about $0.53 with hard call and dollar caps.
 
+## Putting it online: measure what the proxy sends
+The public demo runs on Render's free plan. Its rate limit passed every test, yet on Render it limited no one: it
+trusted the last address in `X-Forwarded-For`, and behind Render's proxies that is a proxy, not the visitor. A temporary
+route that echoed the headers showed the real shape (the visitor is the third address from the right), so the setting
+became 3. Checked live afterwards: 30 requests a minute per visitor, then 429, including with forged headers.
+
 ## What I would tell another builder
 1. Check your metric code against the authors' code (mine matched on 30,000 random comparisons).
 2. Report the categories where the fancy thing is worse, and run it twice so you know how much one run can move.
-3. Say what you did not measure: human-graded answers (the same model judged here), the full benchmarks (these were
+3. Before trusting `X-Forwarded-For`, look at what your host's proxies actually send.
+4. Say what you did not measure: human-graded answers (the same model judged here), the full benchmarks (these were
    samples), and replace-a-fact behaviour on these benchmarks.
