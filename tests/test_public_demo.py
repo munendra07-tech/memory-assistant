@@ -187,3 +187,10 @@ def test_the_client_address_diagnostic_shows_only_the_callers_own_request(monkey
     body = client.get("/debug/client", headers={"X-Forwarded-For": "9.9.9.9, 1.2.3.4"}).json()
     assert body["headers"] == {"x-forwarded-for": "9.9.9.9, 1.2.3.4"}
     assert body["rate_limit_key"] == "1.2.3.4" and body["trust_proxy_hops"] == 1
+
+
+def test_renders_measured_header_shape_gives_the_visitor_with_three_hops():
+    # As seen on the live Render service: <made up by the client>, <client>, <Cloudflare edge>, <Render balancer>.
+    forwarded = "203.0.113.7, 198.51.100.9,192.0.2.10, 172.68.146.173, 10.28.242.133"
+    assert client_address(_request(forwarded, host="10.28.242.133"), 3) == "192.0.2.10"
+    assert client_address(_request("192.0.2.10, 172.68.175.62, 10.26.240.184", host="10.26.240.184"), 3) == "192.0.2.10"

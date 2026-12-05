@@ -13,7 +13,9 @@ All notable changes. Numbers are measured and tied to raw files in [`results/`](
   280 MB of memory at peak, measured on a laptop). `deploy/hf-space/`: the same demo as a Hugging Face Space, which
   needs a PRO account for Docker Spaces. The `docker` CI job builds both images from the commit under test and uses
   them end to end with `scripts/demo_smoke.sh` (page, store, recall, isolation, forget, non-root user).
-- `TRUST_PROXY_HOPS`: rate-limit each visitor behind a proxy, using only the addresses the proxies appended.
+- `TRUST_PROXY_HOPS`: rate-limit each visitor behind a proxy, using only the addresses the proxies appended. Render
+  needs 3 (measured live with `SHOW_CLIENT_ADDRESS=1`, a diagnostic route that is off by default): with 1, no visitor
+  was ever limited.
 
 ## 0.3.0 - 2026-12-04
 
