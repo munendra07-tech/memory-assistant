@@ -15,7 +15,7 @@ on request. Then one measured result. Record the live demo: https://memory-assis
 - Recorder: Windows **Win + Alt + R** (Xbox Game Bar) records the current window. **Snipping Tool**'s Record mode
   records a chosen area, which crops out the taskbar.
 - Type the messages exactly as written below. The demo picks out facts with simple rules, so other phrasings may
-  not be understood (for example, "I moved to Delhi" is not).
+  not be understood (for example, "Pune has been home for years" is not).
 
 ## Shots and narration (about 60 seconds)
 

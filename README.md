@@ -38,7 +38,7 @@ Desktop can use it.
   before the feature existed).
 - **Works in a real assistant:** in Claude Desktop, a fact stored in one chat was recalled in a brand-new chat
   (one manual run, Windows).
-- **Checked on every push:** 288 tests, Python 3.10 and 3.12, a real Qdrant server, the Docker image and the full
+- **Checked on every push:** 320 tests, Python 3.10 and 3.12, a real Qdrant server, the Docker image and the full
   compose stack.
 
 **Honest limits:** the two eval sets are small and synthetic (51 cases), the answer accuracy is two runs on a
@@ -86,7 +86,7 @@ pip install -e ".[dev]" && python examples/demo.py     # offline: no key, no ser
 | Anyone can try it | Live public demo at [memory-assistant-demo.onrender.com](https://memory-assistant-demo.onrender.com) on Render's free plan: the smoke test (page, store, recall, another visitor sees nothing, forget) passed against it on 2026-12-05, a message took 0.7-1.1 s, and the rate limit held at 30 per minute per visitor even with forged `X-Forwarded-For` headers ([DEPLOY.md](DEPLOY.md#option-c-the-public-demo-on-render-free-plan)) |
 | It works against a real Qdrant server, in a container | Image builds, runs as non-root, memory survives an app restart (2026-11-27, [DEPLOY.md](DEPLOY.md)) |
 | Guarded when exposed | `X-API-Key` on the REST API (the compose file refuses to start without it), bearer key on MCP-over-HTTP (the server refuses to start without it), rate limiting on `/chat` |
-| 288 tests, checked on every push | 285 pass locally; the other 3 need a real Qdrant server and run in CI. CI runs them on Python 3.10 and 3.12, runs the store and MCP server against a real Qdrant server (`qdrant/qdrant:v1.20.0`), builds the Docker image and checks it, runs the real compose stack end to end (a fact survives an app restart), and fails if the eval score drops |
+| 320 tests, checked on every push | 317 pass locally; the other 3 need a real Qdrant server and run in CI. CI runs them on Python 3.10 and 3.12, runs the store and MCP server against a real Qdrant server (`qdrant/qdrant:v1.20.0`), builds the Docker image and checks it, runs the real compose stack end to end (a fact survives an app restart), and fails if the eval score drops |
 
 What is **not** verified yet is just as visible: the real Claude API has been called only by the eval's fact
 extractor, the chat reply path and the answer-accuracy eval (where the same model is also the judge, and no human
@@ -285,8 +285,9 @@ How to read this:
 - The `paraphrase` cases store a single fact, so a real model returns it whatever it understands.
   They were too easy, which is why the `ranked` cases exist: the right fact must beat five
   distractors. The hash baseline gets 1 of 6 there, the real model 6 of 6. That is the meaningful comparison.
-- The one remaining failure is the rule-based extractor, which only understands simple "I live in /
-  I like ..." sentences. With a language model as the extractor it passes
+- The one remaining failure is the rule-based extractor, which only understands plain first-person
+  sentences ("I live in / moved to ...", "I work at ...", "I like ...", "Call me ...", joined with "and" or not).
+  With a language model as the extractor it passes
   ([below](#with-a-real-language-model-as-the-extractor)).
 - The update cases were written first: before the update feature existed, 4 of the 6 failed.
 - Twenty-seven cases and one model is a small test. Treat the numbers as a regression check and a

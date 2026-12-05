@@ -30,23 +30,42 @@ class FactExtractor(Protocol):
 
 
 def _slug(value: str) -> str:
-    return re.sub(r"\s+", "_", value.strip().lower())
+    """"wife's name" -> "wifes_name": keys hold only letters, digits and underscores."""
+    return re.sub(r"[^a-z0-9_]", "", re.sub(r"\s+", "_", value.strip().lower()))
 
+
+def _works(m: re.Match) -> Fact:
+    """"at"/"for" name an employer, "as" a job title; each kind replaces its own old value."""
+    preposition = m.group(1).lower()
+    return Fact(f"User works {preposition} {m.group(2)}", "works_as" if preposition == "as" else "works_at")
+
+
+# A clause joined with "and"/"but" starts a new fact only when "I" or one of these verbs follows, so
+# "I like tea and I live in Pune" splits, but "I speak Telugu and Hindi" stays one fact.
+_JOIN = re.compile(
+    r",?\s+(?:and|but)\s+(?=(?:i|i'm|i've|work (?:at|for|as)|live in|like|love|enjoy|prefer|hate|dislike|have|own|speak|study|"
+    r"don't|do not|moved)\b)",
+    re.I,
+)
+# Time words say when, not what: "I live in Pune now" and "Now I live in Pune" both store "User lives in Pune".
+_TRAILING_TIME = re.compile(r",?\s+(?:now|recently|last (?:week|month|year)|this (?:week|month|year))$", re.I)
+_LEADING_TIME = re.compile(r"^(?:now|recently)\s*,?\s+", re.I)
 
 _RULES: list[tuple[re.Pattern, Callable[[re.Match], Fact]]] = [
     (re.compile(r"^my name is (.+)$", re.I), lambda m: Fact(f"User's name is {m.group(1)}", "name")),
+    (re.compile(r"^(?:call me|i(?: am|'m) called) (.+)$", re.I), lambda m: Fact(f"User's name is {m.group(1)}", "name")),
     (
         re.compile(r"^my (.+?) (is|are) (.+)$", re.I),
         lambda m: Fact(f"User's {m.group(1)} {m.group(2)} {m.group(3)}", f"attr:{_slug(m.group(1))}"),
     ),
     (re.compile(r"^i live in (.+)$", re.I), lambda m: Fact(f"User lives in {m.group(1)}", "lives_in")),
     (
-        re.compile(r"^i work (at|for|as) (.+)$", re.I),
-        lambda m: Fact(
-            f"User works {m.group(1)} {m.group(2)}",
-            "works_as" if m.group(1).lower() == "as" else "works_at",
-        ),
+        re.compile(r"^(?:i(?:'ve| have)?(?: just| recently)? moved to|i(?: am|'m) (?:living|based) in) (.+)$", re.I),
+        lambda m: Fact(f"User lives in {m.group(1)}", "lives_in"),
     ),
+    (re.compile(r"^i (?:now |currently )?work (at|for|as) (.+)$", re.I), _works),
+    (re.compile(r"^i(?: am|'m) (?:now |currently )?working (at|for|as) (.+)$", re.I), _works),
+    (re.compile(r"^i(?:'ve| have)? started working (at|for|as) (.+)$", re.I), _works),
     (
         re.compile(r"^i (?:really )?(like|love|enjoy|prefer|hate|dislike) (.+)$", re.I),
         lambda m: Fact(f"User {m.group(1).lower()}s {m.group(2)}"),
@@ -55,7 +74,15 @@ _RULES: list[tuple[re.Pattern, Callable[[re.Match], Fact]]] = [
         re.compile(r"^i (?:don't|do not) (like|eat|drink|use) (.+)$", re.I),
         lambda m: Fact(f"User does not {m.group(1)} {m.group(2)}"),
     ),
+    (
+        re.compile(r"^i (?:can't|cannot|can not) (eat|drink|use) (.+)$", re.I),
+        lambda m: Fact(f"User does not {m.group(1)} {m.group(2)}"),
+    ),
+    (re.compile(r"^i(?:'ve| have) got (.+)$", re.I), lambda m: Fact(f"User has {m.group(1)}")),
     (re.compile(r"^i (?:have|own) (.+)$", re.I), lambda m: Fact(f"User has {m.group(1)}")),
+    (re.compile(r"^i speak (.+)$", re.I), lambda m: Fact(f"User speaks {m.group(1)}")),
+    (re.compile(r"^i study (at|in) (.+)$", re.I), lambda m: Fact(f"User studies {m.group(1)} {m.group(2)}")),
+    (re.compile(r"^i(?: am|'m) studying (.+)$", re.I), lambda m: Fact(f"User studies {m.group(1)}")),
     (re.compile(r"^i(?: am|'m) (.+)$", re.I), lambda m: Fact(f"User is {m.group(1)}")),
 ]
 
@@ -67,12 +94,15 @@ class RuleFactExtractor:
             sentence = sentence.strip()
             if not sentence or sentence.endswith("?"):
                 continue  # questions are not facts
-            sentence = sentence.rstrip(".!").strip()
-            for pattern, build in _RULES:
-                match = pattern.match(sentence)
-                if match:
-                    facts.append(build(match))
-                    break
+            for clause in _JOIN.split(sentence.rstrip(".!").strip()):
+                clause = _LEADING_TIME.sub("", _TRAILING_TIME.sub("", clause.strip().rstrip(",").strip()))
+                if not re.match(r"(?:i|my|call)\b", clause, re.I):
+                    clause = "I " + clause  # "... and work as a teacher" -> "I work as a teacher"
+                for pattern, build in _RULES:
+                    match = pattern.match(clause)
+                    if match:
+                        facts.append(build(match))
+                        break
         return facts
 
 

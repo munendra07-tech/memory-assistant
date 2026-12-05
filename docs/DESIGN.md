@@ -53,7 +53,8 @@ The hash embedder needs no download, so tests and CI run offline; it is a word-o
 fact among six, must be top-1) 1/6 against 6/6. On LoCoMo retrieval, recall@5 is 0.233 against 0.486.
 
 **4. Rule-based extraction by default, an LLM extractor as an option.**
-Rules are free and predictable but only understand simple "I ..." sentences. With `claude-haiku-5-5` the
+Rules are free and predictable but only understand plain first-person sentences ("I live in / moved to ...", "I work
+at ...", "Call me ...", several joined with "and"). With `claude-haiku-5-5` the
 original 27 cases went from 26/27 to 27/27 (single run, 36 calls, about $0.0017 at list price), including the one
 case rules cannot do ("Honestly, Pune has been home for five years now."). On the 24 harder cases both score 23/24.
 *Cost:* a model call per message, and non-deterministic output.

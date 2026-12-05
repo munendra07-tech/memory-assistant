@@ -5,6 +5,16 @@ All notable changes. Numbers are measured and tied to raw files in [`results/`](
 
 ## Unreleased
 
+### Changed
+- The rule-based extractor understands more everyday sentences: moves ("I moved to Delhi", "I'm based in Mumbai") now
+  replace where the user lives; "I now work at", "I started working at", "I'm working as" replace the job or
+  employer; "Call me" and "I'm called" set the name; plus "I've got", "I can't eat", "I speak", "I study at". Sentences
+  joined with "and"/"but" are split into separate facts (before, "I like tea and I live in Pune" was stored as one
+  garbled fact and the city was not recognised). Leading or trailing "now" is dropped, and attribute keys hold only
+  letters, digits and underscores. Both eval sets score the same as before, with the same failing cases (26/27 and
+  23/24 with bge-small; 17/27 and 12/24 with the hash baseline). "I'm a teacher" is still not treated as a job, on
+  purpose: "I'm a vegetarian" looks the same to a rule.
+
 ### Added
 - **Public demo mode** (`DEMO=1`): a page at `/` with a privacy banner and a random user id per browser; refuses to
   start with an `API_KEY`; memories older than `DEMO_RETENTION_HOURS` (24) are deleted, and new messages get 503 once
