@@ -16,6 +16,9 @@ All notable changes. Numbers are measured and tied to raw files in [`results/`](
 - `TRUST_PROXY_HOPS`: rate-limit each visitor behind a proxy, using only the addresses the proxies appended. Render
   needs 3 (measured live with `SHOW_CLIENT_ADDRESS=1`, a diagnostic route that is off by default): with 1, no visitor
   was ever limited.
+- **Live demo** at https://memory-assistant-demo.onrender.com (deployed 2026-12-05): `scripts/demo_smoke.sh` passed
+  against it, and the rate limit allowed 30 requests per minute per visitor, then 429, even with forged
+  `X-Forwarded-For` headers. Linked from the README; DEPLOY.md and DESIGN.md no longer say nothing is deployed.
 
 ## 0.3.0 - 2026-12-04
 

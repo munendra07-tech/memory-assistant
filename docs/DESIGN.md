@@ -10,7 +10,8 @@ A per-user long-term memory layer for AI assistants. It stores short facts about
 relevant ones for a question, and keeps one person's memories invisible to everyone else. It has three front
 doors over the same store: a REST API (`/chat`), an MCP server over stdio, and an MCP server over HTTP with a key.
 
-It is **not** a chatbot, a general RAG system, or a hosted product. Nothing here is deployed publicly, and the
+It is **not** a chatbot, a general RAG system, or a hosted product. The only deployment is a public demo (offline echo,
+no persistence, data deleted after 24 hours), and the
 evaluations are small, retrieval-only, or two runs on a sample (see "Known limits").
 
 ## Shape
@@ -110,7 +111,8 @@ baselines (17/27 and 12/24) so a regression cannot slip in quietly.
   reranker, 0.420 with hybrid + reranker).
 - Hybrid keyword scores use word statistics from the whole collection, so they depend slightly on other users'
   memories (decision 6).
-- Nothing is deployed. There is no TLS, no per-user keys and no MCP rate limit (see [DEPLOY.md](../DEPLOY.md)).
+- Only a public demo is deployed (Render free plan: an offline echo, no persistence, no MCP). For a real deployment
+  there are still no per-user keys and no MCP rate limit (see [DEPLOY.md](../DEPLOY.md)).
 - The Claude Desktop connection is confirmed by one manual run (Windows, Microsoft Store build, 2026-11-29): a
   fact stored in one chat was recalled in a new chat. It is not an automated test and has not been repeated on
   other machines or Desktop versions.
