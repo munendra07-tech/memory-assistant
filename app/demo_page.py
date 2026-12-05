@@ -33,8 +33,8 @@ Everything stored here is deleted after 24 hours, and whenever the demo restarts
 <p>Tell it a fact, like <em>"I live in Pune"</em>, <em>"I work as a teacher"</em> or <em>"I like tea"</em>. Then change
 one (<em>"I live in Delhi"</em>) and ask about it (<em>"Where do I live?"</em>). It stores short facts, finds them again
 by meaning and keywords, and replaces a fact when it changes.</p>
-<p class="muted">This demo picks out facts with simple rules, so plain "I live in / I work as / I like" sentences work
-best ("I moved to Delhi" is not understood). Replies come from an offline echo, not a language model: the memory is
+<p class="muted">This demo picks out facts with simple rules, so plain sentences about yourself work best ("I moved to
+Delhi", "I work at ...", "Call me ..."); indirect ones such as "Pune has been home for years" are not understood. Replies come from an offline echo, not a language model: the memory is
 what this demo shows.</p>
 
 <form id="chat">
