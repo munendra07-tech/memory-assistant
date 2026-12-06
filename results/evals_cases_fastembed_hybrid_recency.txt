@@ -1,0 +1,38 @@
+embedder: fastembed, extractor: rules, reranker: none, retrieval: hybrid, recency: True
+
+case                    category    result  details
+recall-city             direct      PASS    
+recall-job              direct      PASS    
+recall-food-like        direct      PASS    
+recall-pet              direct      PASS    
+recall-name             direct      PASS    
+recall-among-many       direct      PASS    
+recall-negative         direct      PASS    
+isolation-two-users     isolation   PASS    
+isolation-empty-user    isolation   PASS    
+dedupe-repeat           direct      PASS    
+paraphrase-reside       paraphrase  PASS    
+paraphrase-occupation   paraphrase  PASS    
+paraphrase-hobby        paraphrase  PASS    
+paraphrase-diet         paraphrase  PASS    
+implicit-fact           extraction  FAIL    missing=['pune'] leaked=[] duplicated=False
+update-city             update      PASS    
+update-name             update      PASS    
+update-job              update      PASS    
+update-keeps-other-factsupdate      PASS    
+update-multivalued-not-replacedupdate      PASS    
+update-other-user-untouchedupdate      PASS    
+ranked-reside           ranked      FAIL    missing=['pune'] leaked=[] duplicated=False
+ranked-occupation       ranked      PASS    
+ranked-hobby            ranked      PASS    
+ranked-diet             ranked      PASS    
+ranked-pet              ranked      PASS    
+ranked-cuisine          ranked      FAIL    missing=['spicy'] leaked=[] duplicated=False
+
+direct      8/8
+extraction  0/1
+isolation   2/2
+paraphrase  4/4
+ranked      4/6
+update      6/6
+overall     24/27

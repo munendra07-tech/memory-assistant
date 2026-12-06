@@ -34,6 +34,7 @@ import sys
 import time
 import uuid
 from collections import defaultdict
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -73,19 +74,30 @@ def evidence_ids(raw: list, known: set) -> tuple[set, int]:
     return found, dropped
 
 
+def session_time(text: str) -> datetime | None:
+    """LoCoMo session dates look like '1:56 pm on 8 May, 2023'; read as UTC (only their order matters here)."""
+    try:
+        return datetime.strptime(text.strip(), "%I:%M %p on %d %B, %Y").replace(tzinfo=timezone.utc)
+    except (AttributeError, ValueError):
+        return None
+
+
 def load_conversation(store: MemoryStore, sample: dict) -> dict:
-    """Store every turn under user_id = sample_id. Returns {memory id: set of dia_ids it stands for}."""
+    """Store every turn under user_id = sample_id, dated by its session (plus one second per position, so later
+    turns count as newer). Returns {memory id: set of dia_ids it stands for}."""
     user = sample["sample_id"]
     owners = defaultdict(set)
     for key, turns in sample["conversation"].items():
         if _SESSION.fullmatch(key):
-            for turn in turns:
-                memory, _ = store.add(user, turn_text(turn))  # a merged duplicate returns the existing memory
+            start = session_time(sample["conversation"].get(f"{key}_date_time", ""))
+            for i, turn in enumerate(turns):
+                when = start + timedelta(seconds=i) if start else None
+                memory, _ = store.add(user, turn_text(turn), created_at=when)  # a merged duplicate returns the existing memory
                 owners[memory.id].add(turn["dia_id"])
     return owners
 
 
-def evaluate(samples: list, store: MemoryStore, ks=KS, mode=None) -> dict:
+def evaluate(samples: list, store: MemoryStore, ks=KS, mode=None, recency=None) -> dict:
     owners = {}
     for sample in samples:
         owners.update(load_conversation(store, sample))
@@ -105,7 +117,7 @@ def evaluate(samples: list, store: MemoryStore, ks=KS, mode=None) -> dict:
                 skipped += 1
                 continue
             start = time.perf_counter()
-            results = store.search(user, qa["question"], limit=max(ks), mode=mode)
+            results = store.search(user, qa["question"], limit=max(ks), mode=mode, recency=recency)
             times_ms.append((time.perf_counter() - start) * 1000)
             leaks += sum(m.user_id != user for m in results)
             for k in ks:
@@ -159,6 +171,8 @@ def main(argv=None) -> int:
                         help="re-order the top 50 by embedding with a cross-encoder before taking the top k")
     parser.add_argument("--retrieval", choices=list(RETRIEVAL_MODES), default=DENSE,
                         help="dense (embedding), sparse (BM25 keywords only) or hybrid (both, fused by RRF)")
+    parser.add_argument("--recency", action="store_true",
+                        help="recency-aware ranking (docs/decisions/recency-ranking-rule.md)")
     parser.add_argument("--qdrant-url", default=None,
                         help="run against a Qdrant server instead of in-process Qdrant. Uses a new, uniquely named "
                              "collection and deletes it afterwards, so existing memories are never touched")
@@ -176,13 +190,15 @@ def main(argv=None) -> int:
                         reranker=reranker_from_name(args.reranker),
                         retrieval=DENSE if args.retrieval == DENSE else HYBRID)
     try:
-        result = evaluate(samples, store, mode=args.retrieval)
+        result = evaluate(samples, store, mode=args.retrieval, recency=args.recency)
     finally:
         if client is not None:
             client.delete_collection(collection)
     label = args.embedder if args.retrieval == DENSE else f"{args.embedder}, retrieval={args.retrieval}"
     if args.reranker != "none":
         label += f", reranker={args.reranker}"
+    if args.recency:
+        label += ", recency-aware ranking"
     if args.qdrant_url:
         label += ", Qdrant server"
     print(format_report(result, label))
