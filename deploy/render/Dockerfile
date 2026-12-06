@@ -8,7 +8,7 @@
 # TRUST_PROXY_HOPS=3, measured on the live service (2026-12-05): Render's X-Forwarded-For reads
 # "<anything the client sent>, <client>, <Cloudflare edge>, <Render load balancer>", so the client is the third
 # address from the right, and addresses a visitor makes up sit further left where they are ignored.
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
