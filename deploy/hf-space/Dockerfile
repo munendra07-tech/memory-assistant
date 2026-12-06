@@ -4,7 +4,7 @@
 # Upload this file and README.md (the Space settings) to a new Docker Space. It installs the app from GitHub at
 # MEMORY_ASSISTANT_REF (main by default: rebuild the Space to pick up new commits; set a tag or commit to pin it),
 # with the real embedding model downloaded at build time so the first visitor does not wait for it.
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 ARG MEMORY_ASSISTANT_REF=main
 
