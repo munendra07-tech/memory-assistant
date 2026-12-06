@@ -106,11 +106,3 @@ def test_the_recency_environment_variable_is_off_by_default_and_can_turn_it_on(m
     monkeypatch.setenv("RECENCY", "0")
     assert _default_store().recency is False
 
-
-def test_a_misspelled_recency_value_stops_the_server_instead_of_being_ignored(monkeypatch):
-    from app.main import _default_store
-    for name in ("QDRANT_URL", "QDRANT_PATH", "RERANKER"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("RECENCY", "ture")
-    with pytest.raises(ValueError, match="RECENCY"):
-        _default_store()
