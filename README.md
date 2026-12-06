@@ -88,7 +88,7 @@ pip install -e ".[dev]" && python examples/demo.py     # offline: no key, no ser
 | When a fact without a key changes, opt-in recency-aware ranking puts the new value first more often | LongMemEval-S knowledge-update questions (70): the new value ranks above the old **0.471 -> 0.729**, and the old value is alone at the top **0.300 -> 0.100**; but it lost cases on this repo's own sets (26/27 -> 24/27, 23/24 -> 16/24), so under a rule written before the run it is **off by default** (`RECENCY=1`) ([details](#changed-facts-does-the-new-value-come-first-opt-in-recency-aware-ranking-recency1)) |
 | Anyone can try it | Live public demo at [memory-assistant-demo.onrender.com](https://memory-assistant-demo.onrender.com) on Render's free plan: the smoke test (page, store, recall, another visitor sees nothing, forget) passed against it on 2026-12-05, a message took 0.7-1.1 s, and the rate limit held at 30 per minute per visitor even with forged `X-Forwarded-For` headers ([DEPLOY.md](DEPLOY.md#option-c-the-public-demo-on-render-free-plan)) |
 | It works against a real Qdrant server, in a container | Image builds, runs as non-root, memory survives an app restart (2026-11-27, [DEPLOY.md](DEPLOY.md)) |
-| Guarded when exposed | `X-API-Key` on the REST API (the compose file refuses to start without it), bearer key on MCP-over-HTTP (the server refuses to start without it), rate limiting on `/chat` |
+| Guarded when exposed | `X-API-Key` on the REST API (the compose file refuses to start without it), optional per-user keys (`USER_KEYS`: a user's key gets 403 for any other user on every route, tested), bearer key on MCP-over-HTTP (the server refuses to start without it), rate limiting on `/chat` |
 | 320 tests, checked on every push | 317 pass locally; the other 3 need a real Qdrant server and run in CI. CI runs them on Python 3.10 and 3.12, runs the store and MCP server against a real Qdrant server (`qdrant/qdrant:v1.20.0`), builds the Docker image and checks it, runs the real compose stack end to end (a fact survives an app restart), and fails if the eval score drops |
 
 What is **not** verified yet is just as visible: the real Claude API has been called only by the eval's fact
@@ -250,7 +250,7 @@ MCP_API_KEY=<a long random value> python -m app.mcp_server --http    # 127.0.0.1
 ```
 
 It refuses to start without the key, and `MCP_USER_ID` pins all calls to one user. It has no TLS and
-no per-user keys; see [DEPLOY.md](DEPLOY.md) before exposing it.
+one key (per-user keys, `USER_KEYS`, are for the REST API); see [DEPLOY.md](DEPLOY.md) before exposing it.
 
 With neither `QDRANT_URL` nor `QDRANT_PATH` the memory lives inside the server process and is lost when the client
 closes it. The test suite starts the server as a subprocess and calls all three tools over stdio, over HTTP, and

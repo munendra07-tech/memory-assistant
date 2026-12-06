@@ -28,8 +28,10 @@ So the first thing to do on your machine is run the steps in "Run it locally" an
 
 This service stores things people tell it about themselves. Treat it as holding personal data.
 
-1. **Always set `API_KEY`.** Without it, anyone who finds the URL can read or delete every user's
-   memories and use your language-model quota. With the key set, only `/health` is open.
+1. **Always set `API_KEY` (or `USER_KEYS`).** Without a key, anyone who finds the URL can read or delete every
+   user's memories and use your language-model quota. With a key set, only `/health` is open. `API_KEY` can act
+   for any user; if clients act for one user each, give each a key in `USER_KEYS` so a leaked key exposes one
+   user, not all of them.
 2. **Never publish Qdrant.** The compose file keeps it on a private network. Do not add a `ports:`
    entry for it, and do not open port 6333 in a firewall.
 3. **Use HTTPS.** The API key travels in a header. Over plain HTTP it can be read in transit.
@@ -44,7 +46,8 @@ This service stores things people tell it about themselves. Treat it as holding 
 7. **MCP over HTTP.** Stdio mode (what Claude Desktop uses) has no network port and needs no key.
    `--http` mode needs `MCP_API_KEY`, binds to 127.0.0.1 by default, and has no TLS of its own: use an
    HTTPS reverse proxy. One shared key means anyone holding it can act as any `user_id`; set
-   `MCP_USER_ID` for a single-user deployment. There are no per-user keys and no MCP rate limit yet.
+   `MCP_USER_ID` for a single-user deployment. Per-user keys (`USER_KEYS`) cover the REST API only; MCP over
+   HTTP still has one key and no rate limit.
 
 Built: `DELETE /memories/{user_id}` erases everything remembered about one user.
 Not built yet, worth adding before real users: a shared (multi-instance) rate limiter, request logging
@@ -77,7 +80,8 @@ in-memory mode and **loses everything on restart**.)
 
 | Variable | Needed | Meaning |
 |---|---|---|
-| `API_KEY` | Yes in production | Clients send it as the `X-API-Key` header |
+| `API_KEY` | Yes in production | Clients send it as the `X-API-Key` header. It can act for any `user_id`, so keep it for your own backend or admin use |
+| `USER_KEYS` | Optional | Per-user keys for the REST API: `user_id:key,user_id:key` (each key at least 16 characters). A request with a user's key may only touch that user: any other `user_id` gets 403 before anything is read or written. Works with or without `API_KEY`; a malformed value, a repeated key or a key equal to `API_KEY` stops the server at start. Refused in demo mode |
 | `QDRANT_URL` | For persistence | e.g. `http://qdrant:6333`. Unset means in-memory (data lost on restart) |
 | `QDRANT_API_KEY` | For a hosted Qdrant | Passed to the Qdrant client |
 | `QDRANT_PATH` | Optional | A folder for on-disk memory without a server (single process; ignored if `QDRANT_URL` is set). Meant for a laptop and Claude Desktop, not for a deployed service |

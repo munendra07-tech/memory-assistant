@@ -16,6 +16,14 @@ All notable changes. Numbers are measured and tied to raw files in [`results/`](
   runs now pass each turn's session date. `--recency` on `run_evals.py`, `locomo_retrieval.py` and
   `longmemeval_retrieval.py`.
 
+### Added (security)
+- Dependabot (`.github/dependabot.yml`): weekly update PRs for Python packages, GitHub Actions and the three
+  Docker base images; each runs the full CI before it can be merged.
+- **Per-user access keys** (`USER_KEYS=user_id:key,...`): a request with a user's key may only touch that user;
+  any other `user_id` gets 403 on every route before the store is read or written. `API_KEY` still works for any
+  user. A malformed value, a repeated key, a key shorter than 16 characters or one equal to `API_KEY` stops the
+  server at start; demo mode refuses it. REST API only: MCP over HTTP still has one key.
+
 ### Changed
 - The rule-based extractor understands more everyday sentences: moves ("I moved to Delhi", "I'm based in Mumbai") now
   replace where the user lives; "I now work at", "I started working at", "I'm working as" replace the job or
