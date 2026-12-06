@@ -17,6 +17,8 @@ All notable changes. Numbers are measured and tied to raw files in [`results/`](
   `longmemeval_retrieval.py`.
 
 ### Added (security)
+- Dependabot (`.github/dependabot.yml`): weekly update PRs for Python packages, GitHub Actions and the three
+  Docker base images; each runs the full CI before it can be merged.
 - **Per-user access keys** (`USER_KEYS=user_id:key,...`): a request with a user's key may only touch that user;
   any other `user_id` gets 403 on every route before the store is read or written. `API_KEY` still works for any
   user. A malformed value, a repeated key, a key shorter than 16 characters or one equal to `API_KEY` stops the
