@@ -5,6 +5,17 @@ All notable changes. Numbers are measured and tied to raw files in [`results/`](
 
 ## Unreleased
 
+### Added (retrieval)
+- **Measured which value comes first when a fact changes**: `evals/longmemeval_updates.py` splits the evidence of
+  LongMemEval-S knowledge-update questions into new and old by session date. With hybrid search the new value ranks
+  first in 0.471 of 70 questions.
+- **Opt-in recency-aware ranking** (`RECENCY=1`, `MemoryStore(recency=True)`, `search(recency=...)`): within the top
+  20, a newer memory moves up at most 3 places. New value first 0.471 -> 0.729. Off by default under a rule written
+  before the run, because it lost cases on the repo's own eval sets (26/27 -> 24/27, 23/24 -> 16/24).
+- `MemoryStore.add(created_at=...)` (timezone-aware), so evals can store dated conversations; LoCoMo and LongMemEval
+  runs now pass each turn's session date. `--recency` on `run_evals.py`, `locomo_retrieval.py` and
+  `longmemeval_retrieval.py`.
+
 ### Changed
 - The rule-based extractor understands more everyday sentences: moves ("I moved to Delhi", "I'm based in Mumbai") now
   replace where the user lives; "I now work at", "I started working at", "I'm working as" replace the job or

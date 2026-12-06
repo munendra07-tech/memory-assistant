@@ -42,3 +42,16 @@ reranker), and the README shows the numbers both ways.
 
 Whether the model's *answer* uses the new value (that needs a language model reading the results), and updates
 the extractor could have keyed (those are replaced in place and never compete).
+
+## Outcome (added after the runs, 2026-12-06; nothing above was changed)
+
+1. Knowledge updates, hybrid: `new_first` 0.471 -> 0.729, `old_only@5` 0.057 -> 0.057. **Met.**
+2. Other LongMemEval-S types: the largest drop in turn or session all@5 was 0.016 (multi-session turn all@5,
+   0.512 -> 0.496); all questions 0.716 -> 0.711 (turn) and 0.907 -> 0.905 (session). **Met.**
+3. LoCoMo recall@5 0.561 -> 0.558 (recall@1 0.285 -> 0.247, not part of the rule). **Met.**
+4. Own eval sets 26/27 -> 24/27 and 23/24 -> 16/24. **Failed.** Their facts are written in one message, microseconds
+   apart, so recency promotes whichever fact came last in the sentence.
+
+So, as written above: it ships off by default (`RECENCY=1`), and the README shows the numbers both ways. Raw files:
+`results/longmemeval_updates_fastembed.txt`, `results/longmemeval_retrieval_fastembed_hybrid_recency.txt`,
+`results/locomo_retrieval_fastembed_hybrid_recency.txt`, `results/evals_cases*_fastembed_hybrid_recency.txt`.

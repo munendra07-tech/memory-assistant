@@ -85,6 +85,7 @@ pip install -e ".[dev]" && python examples/demo.py     # offline: no key, no ser
 | On a second public benchmark (LongMemEval-S, ICLR 2025), the evidence comes back | 419 scored questions, the authors' own protocol and metrics (checked against their code, 0 mismatches in 30,000 comparisons): session-level recall_all@10 **0.938 vs 0.666** for the offline baseline, turn-level **0.780 vs 0.489**; the weakest are multi-turn questions (turn-level all@5 0.438 multi-session, 0.528 temporal); retrieval only, and the replace-a-fact feature is not exercised ([details](#public-benchmark-longmemeval-retrieval)) |
 | With memory, the model answers correctly; without it, it cannot | `claude-haiku-5-5` answering, the same model judging, top 10 memories from bge-small: LoCoMo (392 questions) **0.020 none -> 0.372 memory -> 0.449 reranked**, LongMemEval-S (130) **0.015 -> 0.815 -> 0.862**; 3,132 calls, **$0.257** for the two full runs; memory made 3 LoCoMo answers wrong and 141 right; LoCoMo category 2 stays at 0.19-0.20 even when the evidence is retrieved; a second run measured 0.355 / 0.457 and 0.777 / 0.831; a sample, no human grading ([details](#answer-accuracy-with-and-without-memory-locomo-and-longmemeval-s-claude-haiku-5-5)) |
 | Hybrid search (embedding + BM25 keywords) beats embedding search on both benchmarks | LoCoMo recall@5 **0.486 -> 0.561**; LongMemEval-S turn-level all@5 **0.613 -> 0.716**, session-level all@5 0.857 -> 0.907; own sets unchanged (26/27, 23/24); search p50 66 -> 193 ms; slightly lower on 30 preference questions ([details](#hybrid-search-embedding--bm25-keywords-now-the-default-for-new-collections)) |
+| When a fact without a key changes, opt-in recency-aware ranking puts the new value first more often | LongMemEval-S knowledge-update questions (70): the new value ranks above the old **0.471 -> 0.729**, and the old value is alone at the top **0.300 -> 0.100**; but it lost cases on this repo's own sets (26/27 -> 24/27, 23/24 -> 16/24), so under a rule written before the run it is **off by default** (`RECENCY=1`) ([details](#changed-facts-does-the-new-value-come-first-opt-in-recency-aware-ranking-recency1)) |
 | Anyone can try it | Live public demo at [memory-assistant-demo.onrender.com](https://memory-assistant-demo.onrender.com) on Render's free plan: the smoke test (page, store, recall, another visitor sees nothing, forget) passed against it on 2026-12-05, a message took 0.7-1.1 s, and the rate limit held at 30 per minute per visitor even with forged `X-Forwarded-For` headers ([DEPLOY.md](DEPLOY.md#option-c-the-public-demo-on-render-free-plan)) |
 | It works against a real Qdrant server, in a container | Image builds, runs as non-root, memory survives an app restart (2026-11-27, [DEPLOY.md](DEPLOY.md)) |
 | Guarded when exposed | `X-API-Key` on the REST API (the compose file refuses to start without it), bearer key on MCP-over-HTTP (the server refuses to start without it), rate limiting on `/chat` |
@@ -118,6 +119,8 @@ POST /chat {user_id, message}
   (with a real model it assigned `lives_in` and `works_as` and left likes and possessions keyless).
 - **Hybrid search:** each memory is found by meaning (embedding) and by exact words (BM25); the two
   ranked lists, each filtered to the user, are merged by rank. `RETRIEVAL=dense` uses the embedding only.
+- **Recency (opt-in, `RECENCY=1`):** within the top 20, a newer memory can move up at most 3 places, so a
+  changed fact without a key is more likely to show its new value first. Off by default (measured both ways below).
 - **Duplicate control:** a keyless fact whose embedding is almost identical (cosine >= 0.97) to an
   existing one is not stored twice.
 - **Abuse limits:** `/chat` is rate limited per client address (`RATE_LIMIT_PER_MINUTE`, default 30)
@@ -486,8 +489,9 @@ The full files also give recall at 5 and 10, nDCG, and the authors' turn-to-sess
 - **The hard cases are the ones that need several turns.** Turn-level `all@5` is 0.528 for temporal-reasoning and 0.438
   for multi-session, rising to 0.961 and 0.901 at top 50: the evidence is there, but not near the top. That is where a
   reranker, query decomposition or a larger k would go.
-- **Knowledge-update only shows the evidence can be found.** Turns are stored raw with unique keys, so this run does
-  **not** exercise the store's replace-a-changed-fact feature, and nothing here checks that a reader picks the latest value.
+- **Knowledge-update here only shows the evidence can be found.** Turns are stored raw with unique keys, so this run does
+  **not** exercise the store's replace-a-changed-fact feature. Which value comes first, the new or the old, is measured
+  separately: [Changed facts](#changed-facts-does-the-new-value-come-first-opt-in-recency-aware-ranking-recency1).
 - **Retrieval only.** No model reads the results or answers, so this is not comparable with published answer-accuracy
   scores. For orientation only: the paper's Table 9 reports, for plain indexing, Recall@5 of 0.634 (BM25), 0.723
   (Contriever) and 0.720 (Stella V5 1.5B) at session level and 0.472, 0.589 and 0.660 at round level. Those are not
@@ -591,6 +595,57 @@ How to read this:
 - One run per setting; retrieval only, as above. Reproduce: `python evals/locomo_retrieval.py --embedder fastembed
   --retrieval hybrid` and `python evals/longmemeval_retrieval.py --embedder fastembed --hybrid --reranker minilm
   --checkpoint run.jsonl` (the checkpoint lets a run that takes hours resume after an interruption).
+
+### Changed facts: does the new value come first? (opt-in recency-aware ranking, `RECENCY=1`)
+
+A fact with a key is replaced in place, so the two values never compete. Most facts have no key ("my 5K personal best
+is 27:12", weeks later "25:50"), so the store keeps both, and search ranks them by match alone. LongMemEval-S has 78
+knowledge-update questions where the user said the same thing twice with a different value; the dataset flags both
+turns, and the sessions are dated, so the new and the old evidence can be told apart. 70 can be scored this way (6
+are abstention questions, 2 have no old evidence flagged). `evals/longmemeval_updates.py` asks, per question:
+**new first** (the best new-evidence turn ranks above every old one) and **old only@5** (the top 5 holds the old value
+and not the new one: a reader of the top 5 sees only an outdated value; lower is better).
+
+**Recency-aware ranking** re-orders only the top 20 results: each gets a freshness from 0 (oldest of the 20) to 1
+(newest), and they are sorted by `position - 3 * freshness`, so a memory moves up at most 3 places for being newer and
+never past anything outside the top 20. The method, its two parameters and the rule for making it the default were
+committed before it was run: [docs/decisions/recency-ranking-rule.md](docs/decisions/recency-ranking-rule.md).
+
+| LongMemEval-S knowledge updates (70), bge-small | new first | new@1 | new@5 | old only@1 | old only@5 |
+|---|---|---|---|---|---|
+| embedding only | 0.429 | 0.257 | 0.771 | 0.286 | 0.200 |
+| keywords only (BM25) | 0.514 | 0.271 | 0.914 | 0.386 | 0.071 |
+| hybrid (the default) | 0.471 | 0.286 | 0.929 | 0.300 | 0.057 |
+| embedding + recency | 0.657 | 0.386 | 0.857 | 0.157 | 0.086 |
+| **hybrid + recency** | **0.729** | **0.500** | 0.929 | **0.100** | 0.057 |
+
+([raw](results/longmemeval_updates_fastembed.txt)). With today's default, the outdated value comes first in more than
+half of these questions; with recency it comes first in about a quarter.
+
+**The rule, and how it came out** (all with bge-small and hybrid search, one run each):
+
+| Condition for making it the default | Result | |
+|---|---|---|
+| 1. Knowledge updates: new first rises by at least 0.05, old only@5 does not rise | 0.471 -> 0.729, 0.057 -> 0.057 | met |
+| 2. Every other LongMemEval-S type and all questions: turn and session all@5 drop by at most 0.02 | largest drop 0.016 (multi-session turn all@5 0.512 -> 0.496); all questions turn all@5 0.716 -> 0.711, session all@5 0.907 -> 0.905 | met |
+| 3. LoCoMo recall@5 drops by at most 0.01 | 0.561 -> 0.558 (but recall@1 0.285 -> 0.247) | met |
+| 4. The repo's own eval sets lose no case | **26/27 -> 24/27, 23/24 -> 16/24** | **failed** |
+
+**So it ships off by default**, as the rule says, and `RECENCY=1` turns it on. Why the own sets fail: their facts are
+all written in one message, a few microseconds apart, so "newer" only means "later in the sentence", and recency
+promotes whichever fact came last ([raw](results/evals_cases_fastembed_hybrid_recency.txt),
+[raw](results/evals_cases_extra_fastembed_hybrid_recency.txt)). The same effect costs LoCoMo recall@1 (turns of one
+session are seconds apart). It fits a store where facts arrive over days and weeks and change; it does not fit one
+where many facts arrive at once and none change. I did not tune the window or the weight after seeing this: the
+values were fixed before the run, and the result is reported as it came out.
+
+Raw LoCoMo: [hybrid](results/locomo_retrieval_fastembed_hybrid_rerun.txt) (reproduces the earlier hybrid run exactly),
+[hybrid + recency](results/locomo_retrieval_fastembed_hybrid_recency.txt). Raw LongMemEval-S:
+[results/longmemeval_retrieval_fastembed_hybrid_recency.txt](results/longmemeval_retrieval_fastembed_hybrid_recency.txt).
+Limits: retrieval only (nothing checks that a model's answer uses the new value), eval timestamps are each session's
+date plus one second per turn, and keyed facts are not tested here because they never compete. Reproduce:
+`python evals/longmemeval_updates.py --embedder fastembed`, `python evals/locomo_retrieval.py --embedder fastembed
+--retrieval hybrid --recency`, `python evals/run_evals.py --embedder fastembed --retrieval hybrid --recency`.
 
 ### Answer accuracy with and without memory (LoCoMo and LongMemEval-S, `claude-haiku-5-5`)
 
@@ -726,4 +781,5 @@ LongMemEval-S [summary](results/answer_accuracy_haiku55_longmemeval_run2.txt), [
 - [x] Hybrid search (embedding + BM25, RRF), measured on both benchmarks and made the default for new collections.
 - [x] Confirm the MCP server inside Claude Desktop (2026-11-29, Windows Store build, Qdrant server: a fact stored in one chat was recalled in a new chat; one manual run).
 - [x] Measure answer accuracy with and without memory on LoCoMo and LongMemEval-S (2026-11-29, `claude-haiku-5-5`, two runs on a sample).
+- [x] Measure which value comes first when a fact changes (LongMemEval-S knowledge updates) and add opt-in recency-aware ranking, decided by a rule written first.
 - [x] Deploy a public demo: [memory-assistant-demo.onrender.com](https://memory-assistant-demo.onrender.com) (2026-12-05, Render free plan, demo mode).
