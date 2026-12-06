@@ -13,6 +13,8 @@ first visit after a quiet spell can take about a minute to wake it).
 
 ![The live demo: store two facts, recall one in a new chat, replace a fact that changed, forget everything](docs/media/demo.gif)
 
+**Write-up:** [I measured my AI memory layer on two public benchmarks. Here is what moved the numbers.](https://dev.to/ravi07/i-measured-my-ai-memory-layer-on-two-public-benchmarks-here-is-what-moved-the-numbers-3gk) (dev.to)
+
 ## At a glance
 
 **What it does:** stores short facts about each user, finds the relevant ones later, replaces a fact when it

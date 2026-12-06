@@ -1,5 +1,7 @@
 # What I learned measuring a memory layer for AI assistants (draft)
 
+Published version (2026-12-06): https://dev.to/ravi07/i-measured-my-ai-memory-layer-on-two-public-benchmarks-here-is-what-moved-the-numbers-3gk
+
 Draft for you to rewrite in your own voice. Every number is in `results/` or the README; keep only what you can explain.
 
 ![The live demo: store two facts, recall one in a new chat, replace a fact that changed, forget everything](media/demo.gif)
