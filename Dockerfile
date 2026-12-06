@@ -1,7 +1,7 @@
 # Memory Assistant image.
 # Build:  docker build -t memory-assistant .
 # Run:    docker run --rm -p 8000:8000 -e API_KEY=change-me memory-assistant
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
