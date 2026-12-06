@@ -3,7 +3,9 @@
 All notable changes. Numbers are measured and tied to raw files in [`results/`](results) or to a command in the
 [README](README.md); where something was run once or by hand, it says so.
 
-## Unreleased
+## 0.4.0 - 2026-12-06
+
+Notes: [docs/release-notes/v0.4.0.md](docs/release-notes/v0.4.0.md). The last feature release; maintenance mode from here.
 
 ### Added (retrieval)
 - **Measured which value comes first when a fact changes**: `evals/longmemeval_updates.py` splits the evidence of
