@@ -106,6 +106,16 @@ own sets 26/27 -> 24/27 and 23/24 -> 16/24. *So:* off by default (`RECENCY=1`). 
 are ordered by position in the message, which is noise; LoCoMo recall@1 falls 0.285 -> 0.247. A better signal would
 be "these two memories say different things about the same subject", which this does not detect.
 
+**11. Per-user keys are a list in an environment variable, checked on every route.**
+`USER_KEYS=user_id:key,...` binds each key to one user; a request with that key for any other `user_id` gets 403
+before the store is touched, on all four routes. `API_KEY` keeps working and can act for anyone. *Why an environment
+variable:* keys stay out of code and git, in the same place as `API_KEY`, and no key store or admin API is needed
+for a handful of clients. *Why fail at start:* a malformed value, a repeated key or a key equal to `API_KEY` is a
+configuration mistake that would otherwise lock a user out or hand them everyone's data. Keys are compared in
+constant time, against every key without stopping at a match. *Cost:* adding or revoking a key means a restart, and
+the keys are stored as given (not hashed), so whoever can read the environment can read them. MCP over HTTP is not
+covered; it still has one key.
+
 ## Known limits
 
 - The two case sets are small, hand-written and synthetic (51 cases). They show the method works, not how it
@@ -125,7 +135,7 @@ be "these two memories say different things about the same subject", which this 
 - Hybrid keyword scores use word statistics from the whole collection, so they depend slightly on other users'
   memories (decision 6).
 - Only a public demo is deployed (Render free plan: an offline echo, no persistence, no MCP). For a real deployment
-  there are still no per-user keys and no MCP rate limit (see [DEPLOY.md](../DEPLOY.md)).
+  there is still no MCP rate limit, and MCP over HTTP has one shared key (see [DEPLOY.md](../DEPLOY.md)).
 - The Claude Desktop connection is confirmed by one manual run (Windows, Microsoft Store build, 2026-11-29): a
   fact stored in one chat was recalled in a new chat. It is not an automated test and has not been repeated on
   other machines or Desktop versions.
@@ -136,7 +146,8 @@ be "these two memories say different things about the same subject", which this 
 2. ~~An answer-accuracy run with a model as judge, inside a fixed spend cap~~ (done 2026-11-29, see the README).
    A second run (done) moved overall accuracy by up to 3.8 points. Next on that: have a person grade a sample to
    check the judge, and add the refusal questions. It is still not comparable with published numbers (different judge, a sample, raw turns).
-3. Per-user keys, TLS behind a proxy and OpenTelemetry traces, then a small public deployment.
+3. ~~Per-user keys~~ (done for the REST API: `USER_KEYS`, decision 11). TLS behind a proxy and OpenTelemetry
+   traces, then a small public deployment.
 
 ## Questions I should be able to answer
 

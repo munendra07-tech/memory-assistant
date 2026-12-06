@@ -9,6 +9,7 @@ sit in front of the app, so it limits each visitor and not the proxy's single ad
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import time
 from datetime import datetime, timedelta, timezone
@@ -58,6 +59,39 @@ class ChatResponse(BaseModel):
     memories_used: list[MemoryOut]
     memories_stored: list[MemoryOut]
     memories_updated: list[MemoryOut]
+
+
+MIN_USER_KEY_LENGTH = 16
+
+
+def parse_user_keys(value: Optional[str]) -> dict:
+    """USER_KEYS, "user_id:key,user_id:key", as {key: user_id}. A malformed value is an error, never ignored:
+    a typo must not silently leave a user without access or with a weak key."""
+    keys = {}
+    if not value or not value.strip():
+        return keys
+    for entry in value.split(","):
+        user_id, sep, key = entry.strip().partition(":")
+        if not sep or not user_id or not key:
+            raise ValueError(f"USER_KEYS entries must look like user_id:key, got {entry.strip()!r}")
+        if not re.fullmatch(USER_ID_PATTERN, user_id):
+            raise ValueError(f"USER_KEYS has an invalid user_id {user_id!r}")
+        if len(key) < MIN_USER_KEY_LENGTH:
+            raise ValueError(f"USER_KEYS: the key for {user_id!r} must be at least {MIN_USER_KEY_LENGTH} characters")
+        if key in keys:
+            raise ValueError("USER_KEYS: the same key is given more than once")
+        keys[key] = user_id
+    return keys
+
+
+def _matching_user(x_api_key: str, user_keys: dict) -> Optional[str]:
+    """The user whose key this is, or None. Compares against every key in constant time per key, without stopping
+    at the first match, so the time taken does not say which key (if any) was close."""
+    found = None
+    for key, user_id in user_keys.items():
+        if secrets.compare_digest(x_api_key.encode(), key.encode()):
+            found = user_id
+    return found
 
 
 def _flag(name: str) -> bool:
@@ -114,6 +148,7 @@ def create_app(
     rate_limit_per_minute: Optional[int] = None,
     demo: Optional[bool] = None,
     trust_proxy_hops: Optional[int] = None,
+    user_keys: Optional[dict] = None,
     clock: Callable[[], float] = time.monotonic,
 ) -> FastAPI:
     store = store or _default_store()
@@ -132,6 +167,11 @@ def create_app(
         trust_proxy_hops = int(os.getenv("TRUST_PROXY_HOPS", "0"))
     if demo and api_key:
         raise RuntimeError("DEMO=1 serves a public page, which cannot keep an API key secret: unset API_KEY.")
+    user_keys = user_keys if user_keys is not None else parse_user_keys(os.getenv("USER_KEYS"))
+    if demo and user_keys:
+        raise RuntimeError("DEMO=1 serves a public page, which cannot keep keys secret: unset USER_KEYS.")
+    if api_key and api_key in user_keys:
+        raise ValueError("A key in USER_KEYS is the same as API_KEY, which would give that user access to everyone.")
     retention = timedelta(hours=float(os.getenv("DEMO_RETENTION_HOURS", "24")))
     max_memories = int(os.getenv("DEMO_MAX_MEMORIES", "5000"))
     last_prune = [None]  # monotonic time of the last clean-up; a list so the nested function can update it
@@ -148,12 +188,23 @@ def create_app(
         if store.count_all() >= max_memories:
             raise HTTPException(status_code=503, detail="the demo is full; memories are cleared daily, try later")
 
-    def require_api_key(x_api_key: Optional[str] = Header(default=None)) -> None:
-        """If an API key is configured, every memory and chat route needs a matching X-API-Key."""
-        if not api_key:
-            return  # no key configured: open access, fine for local development only
-        if x_api_key is None or not secrets.compare_digest(x_api_key.encode(), api_key.encode()):
-            raise HTTPException(status_code=401, detail="missing or invalid API key")
+    def require_api_key(x_api_key: Optional[str] = Header(default=None)) -> Optional[str]:
+        """If any key is configured, every memory and chat route needs a matching X-API-Key. Returns the one user
+        the caller may act for (a USER_KEYS key), or None for any user (API_KEY, or no keys configured)."""
+        if not api_key and not user_keys:
+            return None  # no key configured: open access, fine for local development only
+        if x_api_key is not None:
+            if api_key and secrets.compare_digest(x_api_key.encode(), api_key.encode()):
+                return None
+            user = _matching_user(x_api_key, user_keys)
+            if user is not None:
+                return user
+        raise HTTPException(status_code=401, detail="missing or invalid API key")
+
+    def allow(caller: Optional[str], user_id: str) -> None:
+        """403 if the caller's key belongs to another user. Checked before anything is read or written."""
+        if caller is not None and caller != user_id:
+            raise HTTPException(status_code=403, detail="this key cannot access that user")
 
     def rate_limited(request: Request) -> None:
         """Applied after authentication, so only callers with a valid key (or any caller, if no
@@ -193,7 +244,8 @@ def create_app(
             }
 
     @app.post("/chat", response_model=ChatResponse, dependencies=[Depends(require_api_key), Depends(rate_limited), Depends(demo_limits)])
-    def chat(req: ChatRequest) -> ChatResponse:
+    def chat(req: ChatRequest, caller: Optional[str] = Depends(require_api_key)) -> ChatResponse:
+        allow(caller, req.user_id)
         # Recall first, so the answer uses what was known before this message.
         recalled = store.search(req.user_id, req.message, limit=RECALL_LIMIT, threshold=RECALL_THRESHOLD)
         facts = "\n".join(f"- {m.text}" for m in recalled) or "(nothing yet)"
@@ -221,22 +273,25 @@ def create_app(
         )
 
     @app.get("/memories/{user_id}", response_model=list[MemoryOut], dependencies=[Depends(require_api_key)])
-    def list_memories(user_id: str) -> list[MemoryOut]:
+    def list_memories(user_id: str, caller: Optional[str] = Depends(require_api_key)) -> list[MemoryOut]:
+        allow(caller, user_id)
         try:
             return [MemoryOut(**m.__dict__) for m in store.list(user_id)]
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.delete("/memories/{user_id}", dependencies=[Depends(require_api_key)])
-    def delete_all_memories(user_id: str) -> dict:
+    def delete_all_memories(user_id: str, caller: Optional[str] = Depends(require_api_key)) -> dict:
         """Erase everything remembered about one user."""
+        allow(caller, user_id)
         try:
             return {"deleted": store.delete_all(user_id)}
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.delete("/memories/{user_id}/{memory_id}", dependencies=[Depends(require_api_key)])
-    def delete_memory(user_id: str, memory_id: str) -> dict:
+    def delete_memory(user_id: str, memory_id: str, caller: Optional[str] = Depends(require_api_key)) -> dict:
+        allow(caller, user_id)
         try:
             deleted = store.delete(user_id, memory_id)
         except ValueError as exc:

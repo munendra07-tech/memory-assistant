@@ -17,5 +17,5 @@ what happened. This is a one-person project, so replies are best-effort.
 
 ## Known limits (already documented, not vulnerabilities)
 
-See [DEPLOY.md](DEPLOY.md). In short: no TLS of its own (use an HTTPS proxy), one shared key per
-interface rather than per-user keys, an in-process rate limiter, and no MCP rate limit.
+See [DEPLOY.md](DEPLOY.md). In short: no TLS of its own (use an HTTPS proxy), per-user keys on the
+REST API only (MCP over HTTP has one shared key), an in-process rate limiter, and no MCP rate limit.
