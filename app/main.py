@@ -101,7 +101,18 @@ def _default_store() -> MemoryStore:
         client = QdrantClient(":memory:")
     return MemoryStore(embedder_from_name(os.getenv("EMBEDDER", "hash")), client=client,
                        reranker=reranker_from_name(os.getenv("RERANKER")),
-                       retrieval=os.getenv("RETRIEVAL", "auto"))
+                       retrieval=os.getenv("RETRIEVAL", "auto"),
+                       recency=_env_flag("RECENCY"))
+
+
+def _env_flag(name: str) -> bool:
+    """An on/off environment variable: 1/true/yes/on mean on, unset or 0/false/no/off mean off, anything else is an error."""
+    value = os.getenv(name, "").strip().lower()
+    if value in ("", "0", "false", "no", "off"):
+        return False
+    if value in ("1", "true", "yes", "on"):
+        return True
+    raise ValueError(f"{name} must be on or off (1/0, true/false, yes/no), not {value!r}")
 
 
 def create_app(

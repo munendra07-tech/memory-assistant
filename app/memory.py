@@ -40,6 +40,10 @@ RETRIEVAL_MODES = (DENSE, SPARSE, HYBRID)
 AUTO = "auto"  # store default: hybrid for a new collection, dense for an existing one without keyword vectors
 SPARSE_VECTOR = "bm25"  # name of the keyword vector in a hybrid collection
 HYBRID_CANDIDATES = 50  # how many results each list contributes before fusion
+# Recency-aware ranking (docs/decisions/recency-ranking-rule.md): within the top RECENCY_WINDOW results, a memory
+# moves up at most RECENCY_PLACES places for being newer. Both values were fixed before measuring.
+RECENCY_WINDOW = 20
+RECENCY_PLACES = 3
 
 # Outcomes of MemoryStore.add().
 CREATED = "created"
@@ -86,6 +90,22 @@ def _user_filter(user_id: str) -> models.Filter:
     return models.Filter(must=[_field("user_id", user_id)])
 
 
+def recency_order(memories: list, window: int = RECENCY_WINDOW, places: int = RECENCY_PLACES) -> list:
+    """Re-order the top `window` results so newer memories move up, by at most `places` places.
+
+    Each memory in the window gets a freshness from 0 (its oldest) to 1 (its newest), by rank among the distinct
+    write times (`updated_at` if it was replaced, else `created_at`), so no time scale is needed. The window is
+    sorted by position - places * freshness; ties keep the original order. Results below the window stay put.
+    """
+    head, tail = list(memories[:window]), list(memories[window:])
+    times = sorted({m.updated_at or m.created_at for m in head})
+    if len(times) < 2:
+        return head + tail
+    step = {t: i / (len(times) - 1) for i, t in enumerate(times)}
+    order = sorted(range(len(head)), key=lambda i: (i - places * step[head[i].updated_at or head[i].created_at], i))
+    return [head[i] for i in order] + tail
+
+
 class MemoryStore:
     def __init__(
         self,
@@ -95,11 +115,13 @@ class MemoryStore:
         dedupe_threshold: float = 0.97,
         reranker=None,
         retrieval: str = AUTO,
+        recency: bool = False,
     ) -> None:
         if retrieval not in (AUTO, DENSE, HYBRID):
             raise ValueError(f"unknown retrieval {retrieval!r}; choose 'auto', 'hybrid' or 'dense'")
         self.embedder = embedder
         self.reranker = reranker  # optional app.rerank.Reranker; None = embedding order only
+        self.recency = recency  # re-order the top results so newer memories move up a little (recency_order)
         self.client = client or QdrantClient(":memory:")
         self.collection = collection
         self.dedupe_threshold = dedupe_threshold
@@ -170,11 +192,13 @@ class MemoryStore:
         )
         return points[0] if points else None
 
-    def add(self, user_id: str, text: str, key: Optional[str] = None) -> tuple[Memory, str]:
+    def add(self, user_id: str, text: str, key: Optional[str] = None,
+            created_at: Optional[datetime] = None) -> tuple[Memory, str]:
         """Store a memory. Returns (memory, outcome) where outcome is CREATED, UPDATED or UNCHANGED.
 
         With a `key`, an existing memory of this user with the same key is replaced in place.
         Without one, a near-identical existing memory (cosine >= dedupe_threshold) is not stored twice.
+        `created_at` (timezone-aware) records when the fact was said, for imports and benchmarks; default: now.
         """
         user_id = _validate_user_id(user_id)
         key = _validate_key(key)
@@ -184,8 +208,10 @@ class MemoryStore:
         if len(text) > MAX_TEXT_LENGTH:
             raise ValueError(f"text must be at most {MAX_TEXT_LENGTH} characters")
 
+        if created_at is not None and (created_at.tzinfo is None or created_at.utcoffset() is None):
+            raise ValueError("created_at must be timezone-aware")
         vector = self.embedder.embed(text)
-        now = datetime.now(timezone.utc).isoformat()
+        now = (created_at or datetime.now(timezone.utc)).isoformat()
 
         if key is not None:
             existing = self._find_by_key(user_id, key)
@@ -229,12 +255,13 @@ class MemoryStore:
         return Memory(id=memory_id, user_id=user_id, text=text, created_at=now), CREATED
 
     def search(self, user_id: str, query: str, limit: int = 5, threshold: float = 0.0,
-               mode: Optional[str] = None) -> list[Memory]:
+               mode: Optional[str] = None, recency: Optional[bool] = None) -> list[Memory]:
         """The user's memories that best match the query, best first.
 
         `threshold` applies to the embedding score only: in hybrid mode it filters the embedding list, while the
         keyword list holds only memories that share at least one word with the query. `mode` overrides the
-        store's retrieval for this call (the benchmarks use it to score several modes on one index).
+        store's retrieval for this call (the benchmarks use it to score several modes on one index), and
+        `recency` overrides the store's recency setting.
         """
         user_id = _validate_user_id(user_id)
         if not isinstance(query, str) or not query.strip():
@@ -246,7 +273,10 @@ class MemoryStore:
             raise ValueError(f"unknown search mode {mode!r}; choose one of {', '.join(RETRIEVAL_MODES)}")
         if mode != DENSE and not self.has_keywords:
             raise ValueError(f"search mode {mode!r} needs a collection created with retrieval='hybrid'")
+        recency = self.recency if recency is None else recency
         fetch = max(limit, self.reranker.candidates) if self.reranker else limit
+        if recency:
+            fetch = max(fetch, RECENCY_WINDOW)
         user = _user_filter(user_id)
         if mode == DENSE:
             request = dict(query=self.embedder.embed(query), query_filter=user, score_threshold=threshold)
@@ -276,6 +306,8 @@ class MemoryStore:
             memories = [memories[i] for i in order]
             for m, i in zip(memories, order):
                 m.score = scores[i]
+        if recency:
+            memories = recency_order(memories)
         return memories[:limit]
 
     def list(self, user_id: str, limit: int = 100) -> list[Memory]:

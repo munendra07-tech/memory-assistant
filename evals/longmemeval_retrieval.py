@@ -51,13 +51,14 @@ import os
 import sys
 import time
 from collections import defaultdict
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from app.embeddings import embedder_from_name  # noqa: E402
-from app.memory import DENSE, HYBRID, MAX_TEXT_LENGTH, SPARSE, MemoryStore  # noqa: E402
+from app.memory import DENSE, HYBRID, MAX_TEXT_LENGTH, SPARSE, MemoryStore, recency_order  # noqa: E402
 from app.rerank import reranker_from_name  # noqa: E402
 
 DEFAULT_DATA = ROOT / ".data" / "longmemeval" / "longmemeval_s_cleaned.json"
@@ -65,7 +66,8 @@ SESSION_KS = (5, 10)
 TURN_KS = (5, 10, 50)
 USER = "q"  # each question has its own store, so one fixed user id is enough
 # Each ranking ("arm") and the prefix its metrics are stored under; "" keeps the original dense names.
-ARM_PREFIX = {"dense": "", "dense+rerank": "rr_", "sparse": "sp_", "hybrid": "hy_", "hybrid+rerank": "hyrr_"}
+ARM_PREFIX = {"dense": "", "dense+rerank": "rr_", "sparse": "sp_", "hybrid": "hy_", "hybrid+rerank": "hyrr_",
+              "dense+recency": "rc_", "hybrid+recency": "hyrc_"}
 
 
 # --- the authors' metrics (src/retrieval/eval_utils.py), without numpy --------------------------------------
@@ -138,6 +140,27 @@ def build_corpora(entry: dict) -> tuple[list, list]:
     return turns, sessions
 
 
+def session_time(text: str) -> datetime:
+    """LongMemEval dates look like '2023/05/23 (Tue) 13:01'; read as UTC (only their order matters here).
+    A date without a time of day is read as midnight."""
+    day = datetime.strptime(text[:10], "%Y/%m/%d").replace(tzinfo=timezone.utc)
+    clock = text.strip()[-5:]
+    if len(text.strip()) > 10 and clock[2:3] == ":":
+        day = day.replace(hour=int(clock[:2]), minute=int(clock[3:]))
+    return day
+
+
+def corpus_dates(entry: dict) -> tuple[list, list]:
+    """(turn dates, session dates), parallel to build_corpora's lists. A turn is dated by its session, plus one
+    second per position, so later turns of a session count as newer than earlier ones."""
+    turn_dates, session_dates = [], []
+    for when, sess in zip(entry["haystack_dates"], entry["haystack_sessions"]):
+        start = session_time(when)
+        turn_dates += [start + timedelta(seconds=i) for i, t in enumerate(sess) if t["role"] == "user"]
+        session_dates.append(start)
+    return turn_dates, session_dates
+
+
 def rerank_order(docs: list, query: str, ranking: list, reranker) -> list:
     """Re-order the top `reranker.candidates` of an embedding ranking; keep the rest in embedding order."""
     head, tail = ranking[: reranker.candidates], ranking[reranker.candidates:]
@@ -155,11 +178,13 @@ def rank_documents(docs: list, query: str, embedder, reranker=None) -> tuple:
     return rankings["dense"], rankings.get("dense+rerank"), truncated, empty
 
 
-def rank_arms(docs: list, query: str, embedder, reranker=None, hybrid: bool = False) -> tuple:
+def rank_arms(docs: list, query: str, embedder, reranker=None, hybrid: bool = False, dates: list | None = None,
+              recency: bool = False) -> tuple:
     """Index docs once in a private store and rank them every way asked for.
 
     Returns ({arm: ranking}, truncated, empty), where a ranking lists document positions, best first. Arms:
-    "dense" always, "sparse" and "hybrid" with `hybrid`, and "<arm>+rerank" for dense (and hybrid) with a reranker.
+    "dense" always, "sparse" and "hybrid" with `hybrid`, "<arm>+rerank" for dense (and hybrid) with a reranker,
+    and "<arm>+recency" for dense (and hybrid) with `recency` (needs `dates`, one per document).
     """
     store = MemoryStore(embedder, retrieval=HYBRID if hybrid else DENSE)
     index_of: dict = {}
@@ -171,7 +196,7 @@ def rank_arms(docs: list, query: str, embedder, reranker=None, hybrid: bool = Fa
         if len(text) > MAX_TEXT_LENGTH:
             truncated += 1
             text = text[:MAX_TEXT_LENGTH]
-        memory, _ = store.add(USER, text, key=f"d{i}")
+        memory, _ = store.add(USER, text, key=f"d{i}", created_at=dates[i] if dates else None)
         index_of[memory.id] = i
     everything = max(len(index_of), 1)
     rankings = {}
@@ -180,6 +205,8 @@ def rank_arms(docs: list, query: str, embedder, reranker=None, hybrid: bool = Fa
         rankings[mode] = [index_of[m.id] for m in found]
         if reranker and mode != SPARSE:
             rankings[f"{mode}+rerank"] = rerank_order(docs, query, rankings[mode], reranker)
+        if recency and mode != SPARSE:
+            rankings[f"{mode}+recency"] = [index_of[m.id] for m in recency_order(found)]
     return rankings, truncated, empty
 
 
@@ -196,12 +223,13 @@ def _metrics(out: dict, arm: str, turn_rank: list, session_rank: list, turn_ids:
         out[f"{arm}session_any@{k}"], out[f"{arm}session_all@{k}"], out[f"{arm}session_ndcg@{k}"] = a, b, c
 
 
-def score_question(entry: dict, embedder, reranker=None, hybrid: bool = False) -> dict:
+def score_question(entry: dict, embedder, reranker=None, hybrid: bool = False, recency: bool = False) -> dict:
     turns, sessions = build_corpora(entry)
     turn_ids = [d for d, _ in turns]
     session_ids = [d for d, _ in sessions]
-    turn_ranks, trunc, empty = rank_arms(turns, entry["question"], embedder, reranker, hybrid)
-    session_ranks, _, _ = rank_arms(sessions, entry["question"], embedder, reranker, hybrid)
+    turn_dates, session_dates = corpus_dates(entry)
+    turn_ranks, trunc, empty = rank_arms(turns, entry["question"], embedder, reranker, hybrid, turn_dates, recency)
+    session_ranks, _, _ = rank_arms(sessions, entry["question"], embedder, reranker, hybrid, session_dates, recency)
     out = {"truncated_turns": trunc, "empty_turns": empty, "metrics": {}}
     for arm, ranking in turn_ranks.items():
         _metrics(out["metrics"], ARM_PREFIX[arm], ranking, session_ranks[arm], turn_ids, session_ids)
@@ -235,7 +263,7 @@ def _append(path: Path, record: dict) -> None:
 
 
 def evaluate(entries: list, embedder, progress: bool = False, reranker=None, hybrid: bool = False,
-             checkpoint: Path | None = None, settings: dict | None = None) -> dict:
+             checkpoint: Path | None = None, settings: dict | None = None, recency: bool = False) -> dict:
     by_type = defaultdict(lambda: defaultdict(list))
     skipped = defaultdict(int)
     truncated = empty = scored = resumed = 0
@@ -254,7 +282,7 @@ def evaluate(entries: list, embedder, progress: bool = False, reranker=None, hyb
             resumed += 1
         else:
             began = time.perf_counter()
-            result = score_question(entry, embedder, reranker, hybrid)
+            result = score_question(entry, embedder, reranker, hybrid, recency)
             result["seconds"] = time.perf_counter() - began
             if checkpoint:
                 _append(checkpoint, {"question_id": entry["question_id"], **result})
@@ -285,7 +313,8 @@ def evaluate(entries: list, embedder, progress: bool = False, reranker=None, hyb
 
 
 ARM_TITLE = {"rr_": " + cross-encoder reranker on the top 50", "sp_": ", keyword search only (BM25)",
-             "hy_": ", hybrid (embedding + BM25, RRF)", "hyrr_": ", hybrid + cross-encoder reranker on the top 50"}
+             "hy_": ", hybrid (embedding + BM25, RRF)", "hyrr_": ", hybrid + cross-encoder reranker on the top 50",
+             "rc_": " + recency-aware ranking", "hyrc_": ", hybrid + recency-aware ranking"}
 
 
 def format_report(r: dict, embedder: str, arm: str = "") -> str:
@@ -324,6 +353,8 @@ def main(argv=None) -> int:
     parser.add_argument("--limit", type=int, default=0, help="only the first N questions (a quick trial)")
     parser.add_argument("--types", default="", help="comma-separated question types to include")
     parser.add_argument("--json", type=Path, default=None, help="also write the summary as JSON")
+    parser.add_argument("--recency", action="store_true",
+                        help="also score recency-aware ranking (docs/decisions/recency-ranking-rule.md), same pass")
     parser.add_argument("--checkpoint", type=Path, default=None,
                         help="save each scored question here and skip the ones already saved (resume a long run)")
     args = parser.parse_args(argv)
@@ -338,12 +369,12 @@ def main(argv=None) -> int:
     if args.limit:
         entries = entries[: args.limit]
     reranker = reranker_from_name(args.reranker)
-    settings = {"embedder": args.embedder, "reranker": args.reranker, "hybrid": args.hybrid}
+    settings = {"embedder": args.embedder, "reranker": args.reranker, "hybrid": args.hybrid, "recency": args.recency}
     result = evaluate(entries, embedder_from_name(args.embedder), progress=True, reranker=reranker, hybrid=args.hybrid,
-                      checkpoint=args.checkpoint, settings=settings)
+                      checkpoint=args.checkpoint, settings=settings, recency=args.recency)
     print(format_report(result, args.embedder))
     present = {name.split("session")[0] for name in result["metrics"]["all"]}
-    for arm in ("rr_", "sp_", "hy_", "hyrr_"):
+    for arm in ("rr_", "sp_", "hy_", "hyrr_", "rc_", "hyrc_"):
         if arm in present:
             print("\n" + format_report(result, args.embedder, arm=arm))
     if args.json:

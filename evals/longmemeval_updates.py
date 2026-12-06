@@ -27,7 +27,6 @@ import argparse
 import json
 import sys
 import time
-from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -35,15 +34,12 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "evals"))
 
 from app.embeddings import embedder_from_name  # noqa: E402
-from longmemeval_retrieval import DEFAULT_DATA, build_corpora, is_scored, rank_arms  # noqa: E402
+from longmemeval_retrieval import (  # noqa: E402
+    DEFAULT_DATA, build_corpora, corpus_dates, is_scored, rank_arms, session_time,
+)
 
 KS = (1, 5, 10)
-ARMS = ("dense", "sparse", "hybrid")
-
-
-def session_time(text: str) -> datetime:
-    """LongMemEval dates look like '2023/05/23 (Tue) 13:01'."""
-    return datetime.strptime(f"{text[:10]} {text[-5:]}", "%Y/%m/%d %H:%M")
+ARMS = ("dense", "sparse", "hybrid", "dense+recency", "hybrid+recency")
 
 
 def split_evidence(entry: dict, turn_ids: list) -> tuple[set, set]:
@@ -73,7 +69,8 @@ def score_question(entry: dict, embedder) -> dict | None:
     new, old = split_evidence(entry, turn_ids)
     if not new or not old:
         return None
-    rankings, _, _ = rank_arms(turns, entry["question"], embedder, hybrid=True)
+    turn_dates, _ = corpus_dates(entry)
+    rankings, _, _ = rank_arms(turns, entry["question"], embedder, hybrid=True, dates=turn_dates, recency=True)
     return {arm: score_ranking(rankings[arm], new, old) for arm in ARMS}
 
 
