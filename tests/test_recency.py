@@ -95,16 +95,17 @@ def test_recency_never_returns_another_users_memories():
 
 # ---- the RECENCY environment variable ----
 
-def test_the_recency_environment_variable_is_off_by_default_and_can_turn_it_on(monkeypatch):
+def test_the_server_turns_recency_on_by_default_and_recency_0_turns_it_off(monkeypatch):
+    # Default on since all four conditions of docs/decisions/recency-per-message-rule.md held.
     from app.main import _default_store
     for name in ("QDRANT_URL", "QDRANT_PATH", "RERANKER", "RECENCY"):
         monkeypatch.delenv(name, raising=False)
-    assert _default_store().recency is False
-    for value in ("1", "true", "Yes", "on"):
+    assert _default_store().recency is True
+    for value in ("0", "false", "No", "off"):
         monkeypatch.setenv("RECENCY", value)
-        assert _default_store().recency is True
-    monkeypatch.setenv("RECENCY", "0")
-    assert _default_store().recency is False
+        assert _default_store().recency is False
+    monkeypatch.setenv("RECENCY", "1")
+    assert _default_store().recency is True
 
 
 
@@ -118,7 +119,7 @@ def _chat_client(store):
     return TestClient(create_app(store=store, llm=EchoLLM(), api_key=""))
 
 
-def test_facts_from_one_chat_message_share_one_time_and_a_later_message_is_newer():
+def test_facts_from_one_chat_message_share_one_time_and_a_later_message_is_never_older():
     store = MemoryStore(HashEmbedder())
     client = _chat_client(store)
     client.post("/chat", json={"user_id": "u1", "message": "I live in Jaipur. I like cricket. I have a parrot."})
@@ -126,7 +127,8 @@ def test_facts_from_one_chat_message_share_one_time_and_a_later_message_is_newer
     assert len(store.list("u1")) == 3 and len(first) == 1
     client.post("/chat", json={"user_id": "u1", "message": "I like chess."})
     later = [m.created_at for m in store.list("u1") if "chess" in m.text]
-    assert later and later[0] > next(iter(first))
+    # ">=": two messages in one clock tick (about 1 ms or coarser on some systems) tie, and ties keep search order.
+    assert later and later[0] >= next(iter(first))
 
 
 def test_facts_said_together_are_not_reordered_by_recency():

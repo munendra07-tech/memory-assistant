@@ -39,3 +39,13 @@ explicit argument. If any fails, recency stays opt-in and the README reports bot
   place, so the last value wins there.
 * LoCoMo recall@1 (0.285 -> 0.247 with recency): there, separate turns seconds apart compete. Not one of the four
   conditions; reported either way.
+
+## Outcome (added after the runs, 2026-12-10; nothing above was changed)
+
+1. Knowledge updates: `new_first` 0.471 -> 0.729, `old_only@5` 0.057 -> 0.057. **Met.**
+2. Other LongMemEval-S types: largest drop 0.016 (multi-session turn all@5). **Met.**
+3. LoCoMo recall@5 0.561 -> 0.558. **Met.**
+4. Own eval sets with recency: 26/27 and 23/24, the same failing case as without it. **Met.**
+
+Conditions 1-3 matched the first run exactly, as expected (those evals already stored one timestamp per turn).
+So `RECENCY` now defaults to on. Raw files: `results/*_per_message.*`.
