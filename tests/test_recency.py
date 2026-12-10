@@ -155,3 +155,34 @@ def test_a_keyed_value_changed_inside_one_message_keeps_the_last_value():
     client.post("/chat", json={"user_id": "u1", "message": "I live in Pune. I moved to Delhi."})
     homes = [m.text for m in store.list("u1") if "Delhi" in m.text or "Pune" in m.text]
     assert len(homes) == 1 and "Delhi" in homes[0]
+
+
+# ---- review fixes (2026-12-11) ----
+
+def test_a_creation_time_in_another_zone_is_stored_in_utc():
+    from datetime import timezone as tz
+    ist = tz(timedelta(hours=5, minutes=30))
+    store = MemoryStore(HashEmbedder())
+    memory, _ = store.add("u1", "User likes tea", created_at=datetime(2026, 1, 1, 5, 30, tzinfo=ist))
+    assert memory.created_at == "2026-01-01T00:00:00+00:00"
+
+
+def test_recency_orders_by_time_even_when_stored_offsets_differ():
+    # 10:00+05:30 is 04:30 UTC, earlier than 05:00 UTC, although its text sorts later.
+    early = Memory(id="early", user_id="u", text="early", created_at="2026-01-01T10:00:00+05:30")
+    late = Memory(id="late", user_id="u", text="late", created_at="2026-01-01T05:00:00+00:00")
+    assert names(recency_order([early, late])) == ["late", "early"]
+
+
+def test_the_mcp_server_keeps_recency_off_unless_recency_is_set(monkeypatch):
+    import app.mcp_server as mcp_server
+    from app.main import _default_store
+    for name in ("QDRANT_URL", "QDRANT_PATH", "RERANKER", "RECENCY"):
+        monkeypatch.delenv(name, raising=False)
+    built = []
+    monkeypatch.setattr(mcp_server, "_default_store", lambda **kw: built.append(_default_store(**kw)) or built[-1])
+    mcp_server.create_server()
+    assert built[-1].recency is False
+    monkeypatch.setenv("RECENCY", "1")
+    mcp_server.create_server()
+    assert built[-1].recency is True

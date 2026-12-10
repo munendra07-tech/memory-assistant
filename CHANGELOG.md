@@ -14,6 +14,12 @@ All notable changes. Numbers are measured and tied to raw files in [`results/`](
   cases: 24/27 and 16/24). LoCoMo recall@1 still falls 0.285 -> 0.247. `MemoryStore(recency=...)` stays off unless
   asked for; the server default comes from `RECENCY`.
 
+### Fixed
+- Recency compared stored times as text, so times with different UTC offsets could sort out of order. Times are now
+  stored in UTC and compared as times.
+- The MCP server keeps recency off unless `RECENCY=1`: assistants store facts with quick separate `remember` calls,
+  which one timestamp per chat message does not cover, and that path was not measured.
+
 ## 0.4.0 - 2026-12-06
 
 Notes: [docs/release-notes/v0.4.0.md](docs/release-notes/v0.4.0.md). The last feature release; maintenance mode from here.

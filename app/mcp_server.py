@@ -109,7 +109,10 @@ def create_server(store: Optional[MemoryStore] = None, pinned_user: Optional[str
 
     With `pinned_user`, every tool acts as that user and the caller's `user_id` is ignored.
     """
-    store = store or _default_store()
+    # Recency stays off here unless RECENCY is set: an assistant stores several facts with quick separate
+    # `remember` calls, so their times would order them by call order, the failure that one timestamp per chat
+    # message fixed for POST /chat (docs/decisions/recency-per-message-rule.md). Not measured for MCP.
+    store = store or _default_store(recency_default=False)
     server = FastMCP("memory-assistant")
 
     def who(user_id: str) -> str:

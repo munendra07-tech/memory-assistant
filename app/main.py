@@ -98,9 +98,12 @@ def _flag(name: str) -> bool:
     return os.getenv(name, "").strip().lower() in ("1", "true", "yes", "on")
 
 
-def _flag_default_on(name: str) -> bool:
-    """On unless set to 0/false/no/off."""
-    return os.getenv(name, "").strip().lower() not in ("0", "false", "no", "off")
+def _recency_setting(default: bool) -> bool:
+    """RECENCY: unset means `default`; 0/false/no/off turn it off; any other value turns it on."""
+    value = os.getenv("RECENCY", "").strip().lower()
+    if not value:
+        return default
+    return value not in ("0", "false", "no", "off")
 
 
 def client_address(request: Request, trust_proxy_hops: int) -> str:
@@ -120,7 +123,9 @@ class StorageInUse(RuntimeError):
     """The QDRANT_PATH folder is already open in another process."""
 
 
-def _default_store() -> MemoryStore:
+def _default_store(recency_default: bool = True) -> MemoryStore:
+    """The store the server builds from the environment. Recency defaults to on for the REST API, where facts from
+    one message share a timestamp; the MCP server passes False (see app/mcp_server.py)."""
     url = os.getenv("QDRANT_URL")
     path = os.getenv("QDRANT_PATH")
     if url:
@@ -141,8 +146,7 @@ def _default_store() -> MemoryStore:
     return MemoryStore(embedder_from_name(os.getenv("EMBEDDER", "hash")), client=client,
                        reranker=reranker_from_name(os.getenv("RERANKER")),
                        retrieval=os.getenv("RETRIEVAL", "auto"),
-                       recency=_flag_default_on("RECENCY"))
-
+                       recency=_recency_setting(recency_default))
 
 
 def create_app(
