@@ -3,7 +3,9 @@
 All notable changes. Numbers are measured and tied to raw files in [`results/`](results) or to a command in the
 [README](README.md); where something was run once or by hand, it says so.
 
-## Unreleased
+## 0.4.1 - 2026-12-11
+
+Notes: [docs/release-notes/v0.4.1.md](docs/release-notes/v0.4.1.md).
 
 ### Changed
 - **Recency-aware ranking is now on by default** (`RECENCY=0` turns it off). Facts extracted from one chat message
