@@ -121,7 +121,8 @@ POST /chat {user_id, message}
   ranked lists, each filtered to the user, are merged by rank. `RETRIEVAL=dense` uses the embedding only.
 - **Recency (on by default, `RECENCY=0` turns it off):** within the top 20, a newer memory can move up at most 3
   places, so a changed fact without a key is more likely to show its new value first. Facts from one message share
-  one timestamp, so they are never ordered by their position in the sentence.
+  one timestamp, so they are never ordered by their position in the sentence. The MCP server leaves it off unless
+  `RECENCY=1`: an assistant stores facts with quick separate `remember` calls, which that fix does not cover.
 - **Duplicate control:** a keyless fact whose embedding is almost identical (cosine >= 0.97) to an
   existing one is not stored twice.
 - **Abuse limits:** `/chat` is rate limited per client address (`RATE_LIMIT_PER_MINUTE`, default 30)

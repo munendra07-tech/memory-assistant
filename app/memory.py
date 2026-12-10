@@ -98,11 +98,13 @@ def recency_order(memories: list, window: int = RECENCY_WINDOW, places: int = RE
     sorted by position - places * freshness; ties keep the original order. Results below the window stay put.
     """
     head, tail = list(memories[:window]), list(memories[window:])
-    times = sorted({m.updated_at or m.created_at for m in head})
+    # Parsed, not compared as text: two strings with different UTC offsets do not sort in time order.
+    written = [datetime.fromisoformat(m.updated_at or m.created_at) for m in head]
+    times = sorted(set(written))
     if len(times) < 2:
         return head + tail
     step = {t: i / (len(times) - 1) for i, t in enumerate(times)}
-    order = sorted(range(len(head)), key=lambda i: (i - places * step[head[i].updated_at or head[i].created_at], i))
+    order = sorted(range(len(head)), key=lambda i: (i - places * step[written[i]], i))
     return [head[i] for i in order] + tail
 
 
@@ -211,7 +213,8 @@ class MemoryStore:
         if created_at is not None and (created_at.tzinfo is None or created_at.utcoffset() is None):
             raise ValueError("created_at must be timezone-aware")
         vector = self.embedder.embed(text)
-        now = (created_at or datetime.now(timezone.utc)).isoformat()
+        # Stored in UTC, so stored times from different callers compare correctly.
+        now = (created_at or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()
 
         if key is not None:
             existing = self._find_by_key(user_id, key)

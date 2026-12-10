@@ -136,6 +136,10 @@ covered; it still has one key.
   reranker, 0.420 with hybrid + reranker).
 - When a fact without a key changes, both values are kept and the old one can rank first (0.471 of LongMemEval-S
   update questions put the new one first without recency; 0.729 with it, the default since decision 10).
+- Recency is off for the MCP server unless `RECENCY=1`: an assistant stores several facts with quick separate
+  `remember` calls, so call order would act as "newer", and that path was not measured. Re-saying a fact that is
+  already stored (a near-duplicate) does not refresh its time, so under recency a value said again can still rank
+  below a newer different one.
 - Hybrid keyword scores use word statistics from the whole collection, so they depend slightly on other users'
   memories (decision 6).
 - Only a public demo is deployed (Render free plan: an offline echo, no persistence, no MCP). For a real deployment
