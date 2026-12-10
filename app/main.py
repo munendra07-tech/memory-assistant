@@ -259,8 +259,11 @@ def create_app(
         except Exception as exc:  # a failed extraction must not look like "nothing to remember"
             raise HTTPException(status_code=502, detail=f"fact extraction failed: {exc}") from exc
         stored, updated = [], []
+        # One time per message: facts said together tie on freshness, so recency ranking cannot order them by their
+        # position in the sentence (docs/decisions/recency-per-message-rule.md).
+        said_at = datetime.now(timezone.utc)
         for fact in facts_found:
-            memory, outcome = store.add(req.user_id, fact.text, key=fact.key)
+            memory, outcome = store.add(req.user_id, fact.text, key=fact.key, created_at=said_at)
             if outcome == CREATED:
                 stored.append(memory)
             elif outcome == UPDATED:

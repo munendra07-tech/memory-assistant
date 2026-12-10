@@ -16,6 +16,7 @@ import argparse
 import json
 import sys
 from collections import defaultdict
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -39,8 +40,9 @@ def run_case(case: dict, extractor: FactExtractor, embedder, reranker=None, retr
              recency: bool = False) -> dict:
     store = MemoryStore(embedder, reranker=reranker, retrieval=retrieval, recency=recency)
     for turn in case["turns"]:
+        said_at = datetime.now(timezone.utc)  # one time per message, as POST /chat does
         for fact in extractor.extract(turn["message"]):
-            store.add(turn["user_id"], fact.text, key=fact.key)
+            store.add(turn["user_id"], fact.text, key=fact.key, created_at=said_at)
 
     question = case["question"]
     retrieved = store.search(question["user_id"], question["text"], limit=case.get("k", TOP_K), threshold=THRESHOLD)

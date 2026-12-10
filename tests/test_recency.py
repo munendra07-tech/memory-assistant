@@ -106,3 +106,50 @@ def test_the_recency_environment_variable_is_off_by_default_and_can_turn_it_on(m
     monkeypatch.setenv("RECENCY", "0")
     assert _default_store().recency is False
 
+
+
+# ---- one timestamp per message (docs/decisions/recency-per-message-rule.md) ----
+
+def _chat_client(store):
+    from fastapi.testclient import TestClient
+
+    from app.llm import EchoLLM
+    from app.main import create_app
+    return TestClient(create_app(store=store, llm=EchoLLM(), api_key=""))
+
+
+def test_facts_from_one_chat_message_share_one_time_and_a_later_message_is_newer():
+    store = MemoryStore(HashEmbedder())
+    client = _chat_client(store)
+    client.post("/chat", json={"user_id": "u1", "message": "I live in Jaipur. I like cricket. I have a parrot."})
+    first = {m.created_at for m in store.list("u1")}
+    assert len(store.list("u1")) == 3 and len(first) == 1
+    client.post("/chat", json={"user_id": "u1", "message": "I like chess."})
+    later = [m.created_at for m in store.list("u1") if "chess" in m.text]
+    assert later and later[0] > next(iter(first))
+
+
+def test_facts_said_together_are_not_reordered_by_recency():
+    store = MemoryStore(HashEmbedder(), retrieval="hybrid")
+    for text in ("User lives in Goa", "User works as a chef", "User enjoys swimming", "User has a laptop"):
+        store.add("u1", text, created_at=T0)
+    plain = [m.text for m in store.search("u1", "What exercise does the user like?", limit=4)]
+    fresh = [m.text for m in store.search("u1", "What exercise does the user like?", limit=4, recency=True)]
+    assert fresh == plain
+
+
+def test_a_keyless_value_changed_inside_one_message_is_left_to_search_order():
+    # The documented limit: both values tie, so recency does not pick the later one; search order decides.
+    store = MemoryStore(HashEmbedder())
+    store.add("u1", "My 5K personal best is 27 minutes", created_at=T0)
+    store.add("u1", "My 5K personal best is 25 minutes", created_at=T0)
+    plain = [m.text for m in store.search("u1", "What is my 5K personal best?", limit=2)]
+    assert [m.text for m in store.search("u1", "What is my 5K personal best?", limit=2, recency=True)] == plain
+
+
+def test_a_keyed_value_changed_inside_one_message_keeps_the_last_value():
+    store = MemoryStore(HashEmbedder())
+    client = _chat_client(store)
+    client.post("/chat", json={"user_id": "u1", "message": "I live in Pune. I moved to Delhi."})
+    homes = [m.text for m in store.list("u1") if "Delhi" in m.text or "Pune" in m.text]
+    assert len(homes) == 1 and "Delhi" in homes[0]
