@@ -98,6 +98,11 @@ def _flag(name: str) -> bool:
     return os.getenv(name, "").strip().lower() in ("1", "true", "yes", "on")
 
 
+def _flag_default_on(name: str) -> bool:
+    """On unless set to 0/false/no/off."""
+    return os.getenv(name, "").strip().lower() not in ("0", "false", "no", "off")
+
+
 def client_address(request: Request, trust_proxy_hops: int) -> str:
     """The address to rate-limit by. With no trusted proxy it is the connection's address. Behind N trusted proxies
     it is the Nth entry from the right of X-Forwarded-For: each proxy appends the address it received the request
@@ -136,7 +141,7 @@ def _default_store() -> MemoryStore:
     return MemoryStore(embedder_from_name(os.getenv("EMBEDDER", "hash")), client=client,
                        reranker=reranker_from_name(os.getenv("RERANKER")),
                        retrieval=os.getenv("RETRIEVAL", "auto"),
-                       recency=_flag("RECENCY"))
+                       recency=_flag_default_on("RECENCY"))
 
 
 
@@ -259,8 +264,11 @@ def create_app(
         except Exception as exc:  # a failed extraction must not look like "nothing to remember"
             raise HTTPException(status_code=502, detail=f"fact extraction failed: {exc}") from exc
         stored, updated = [], []
+        # One time per message: facts said together tie on freshness, so recency ranking cannot order them by their
+        # position in the sentence (docs/decisions/recency-per-message-rule.md).
+        said_at = datetime.now(timezone.utc)
         for fact in facts_found:
-            memory, outcome = store.add(req.user_id, fact.text, key=fact.key)
+            memory, outcome = store.add(req.user_id, fact.text, key=fact.key, created_at=said_at)
             if outcome == CREATED:
                 stored.append(memory)
             elif outcome == UPDATED:

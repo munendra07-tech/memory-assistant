@@ -96,15 +96,19 @@ Cases are written and committed before they are run (the 24 harder cases were), 
 matching is strict, model calls are capped and counted, and cost is computed from token counts. CI gates the offline
 baselines (17/27 and 12/24) so a regression cannot slip in quietly.
 
-**10. Recency-aware ranking is opt-in.**
+**10. Recency-aware ranking is on by default (since the second rule).**
 A changed fact without a key leaves two memories that both match. Recency re-orders the top 20 by
 `position - 3 * freshness` (freshness by rank of write time among the 20). *Decision rule, committed before the run*
 ([docs/decisions/recency-ranking-rule.md](decisions/recency-ranking-rule.md)): default only if knowledge updates
 improve, nothing else on LongMemEval-S or LoCoMo gets worse beyond small margins, and no own-set case is lost.
 *Evidence:* new value first 0.471 -> 0.729 on 70 LongMemEval-S update questions; LoCoMo recall@5 0.561 -> 0.558;
-own sets 26/27 -> 24/27 and 23/24 -> 16/24. *So:* off by default (`RECENCY=1`). *Cost if on:* facts written together
-are ordered by position in the message, which is noise; LoCoMo recall@1 falls 0.285 -> 0.247. A better signal would
-be "these two memories say different things about the same subject", which this does not detect.
+own sets 26/27 -> 24/27 and 23/24 -> 16/24, because facts from one message were ordered by their position in it. *So:*
+first shipped off. *Second version:* one timestamp per message (a reader's suggestion), under a second rule committed
+before its run ([docs/decisions/recency-per-message-rule.md](decisions/recency-per-message-rule.md)): conditions 1-3
+unchanged, own sets back to 26/27 and 23/24, so it is now **on by default** (`RECENCY=0` turns it off). *Costs:*
+LoCoMo recall@1 0.285 -> 0.247 (separate turns seconds apart do compete); a keyless value changed twice inside one
+message is a tie, so search order decides. A better signal would be "these two memories say different things about
+the same subject", which this does not detect.
 
 **11. Per-user keys are a list in an environment variable, checked on every route.**
 `USER_KEYS=user_id:key,...` binds each key to one user; a request with that key for any other `user_id` gets 403
@@ -131,7 +135,7 @@ covered; it still has one key.
 - Multi-hop questions are the weakest (recall@5 of 0.280 with bge-small, 0.287 with hybrid; 0.416 with the
   reranker, 0.420 with hybrid + reranker).
 - When a fact without a key changes, both values are kept and the old one can rank first (0.471 of LongMemEval-S
-  update questions put the new one first by default; 0.729 with the opt-in `RECENCY=1`, decision 10).
+  update questions put the new one first without recency; 0.729 with it, the default since decision 10).
 - Hybrid keyword scores use word statistics from the whole collection, so they depend slightly on other users'
   memories (decision 6).
 - Only a public demo is deployed (Render free plan: an offline echo, no persistence, no MCP). For a real deployment

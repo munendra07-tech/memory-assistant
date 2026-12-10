@@ -3,6 +3,17 @@
 All notable changes. Numbers are measured and tied to raw files in [`results/`](results) or to a command in the
 [README](README.md); where something was run once or by hand, it says so.
 
+## Unreleased
+
+### Changed
+- **Recency-aware ranking is now on by default** (`RECENCY=0` turns it off). Facts extracted from one chat message
+  now share one timestamp, so recency can no longer order them by their position in the sentence (suggested by a
+  reader of the write-up). Under a rule committed before the run
+  (`docs/decisions/recency-per-message-rule.md`), all four conditions held: knowledge updates 0.471 -> 0.729, largest
+  other LongMemEval-S drop 0.016, LoCoMo recall@5 0.561 -> 0.558, own sets 26/27 and 23/24 (the first version lost
+  cases: 24/27 and 16/24). LoCoMo recall@1 still falls 0.285 -> 0.247. `MemoryStore(recency=...)` stays off unless
+  asked for; the server default comes from `RECENCY`.
+
 ## 0.4.0 - 2026-12-06
 
 Notes: [docs/release-notes/v0.4.0.md](docs/release-notes/v0.4.0.md). The last feature release; maintenance mode from here.
