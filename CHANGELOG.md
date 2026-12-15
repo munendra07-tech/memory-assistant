@@ -3,6 +3,12 @@
 All notable changes. Numbers are measured and tied to raw files in [`results/`](results) or to a command in the
 [README](README.md); where something was run once or by hand, it says so.
 
+## Unreleased
+
+### Changed
+- `opentelemetry-api` may now be 1.46.x (cap raised to below 1.47, PR #53): FastAPI 0.168.0 works with 1.46.1, so the
+  TypeError that made us cap it below 1.46 is gone. All 5 CI jobs passed with those versions.
+
 ## 0.4.1 - 2026-12-11
 
 Notes: [docs/release-notes/v0.4.1.md](docs/release-notes/v0.4.1.md).
